@@ -6,8 +6,9 @@ tools=${B216_BUILD_TOOLS:-build/tools/android-14}
 platform=${ANDROID_JAR:-build/tools/android-34/android.jar}
 mkdir -p build/tests
 javac --release 11 -cp "$json:$platform" -d build/tests \
-    app/src/main/java/ru/wancheez/b216widgets/{CardLayout,CabinReading,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
-    tests/{CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
+    app/src/main/java/ru/wancheez/b216widgets/{StableRelease,CardLayout,CabinReading,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
+    tests/{StableReleaseTest,CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
+java -ea -cp "build/tests:$json" ru.wancheez.b216widgets.StableReleaseTest
 java -cp "build/tests:$json" ru.wancheez.b216widgets.CardLayoutTest
 java -cp build/tests ru.wancheez.b216widgets.MediaPackagesTest
 java -ea -cp build/tests ru.wancheez.b216widgets.AutoplayTest

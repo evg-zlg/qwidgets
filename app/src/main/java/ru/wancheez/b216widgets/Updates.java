@@ -1,0 +1,160 @@
+package ru.wancheez.b216widgets;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.provider.Settings;
+
+final class Updates {
+    private final SettingsActivity activity;
+    private final SharedPreferences prefs;
+    private final String version;
+    private UpdateDownload task;
+    private boolean foreground;
+    private boolean permissionRequested;
+    StableRelease release;
+    String status = "Проверка ещё не выполнялась";
+    boolean downloading;
+
+    Updates(SettingsActivity activity, String version) {
+        this.activity = activity;
+        this.version = version;
+        prefs = activity.getSharedPreferences("updates", Context.MODE_PRIVATE);
+        String previous = prefs.getString("installed", version);
+        prefs.edit().putString("installed", version).apply();
+        if (!previous.equals(version)) {
+            prefs.edit().remove("error").apply();
+            new android.app.AlertDialog.Builder(activity).setTitle("QWidgets обновлён")
+                    .setMessage("Перезагрузите ГУ, чтобы применить изменения модуля LSPosed.")
+                    .setPositiveButton("Понятно", null).show();
+        }
+        try {
+            if (prefs.contains("latest")) accept(prefs.getString("latest", ""));
+        } catch (Exception invalid) {
+            prefs.edit().remove("checked").remove("latest").apply();
+        }
+    }
+
+    boolean automatic() { return prefs.getBoolean("auto", true); }
+    boolean busy() { return task != null; }
+
+    void toggle() {
+        prefs.edit().putBoolean("auto", !automatic()).apply();
+        if (automatic()) check(false);
+        activity.render();
+    }
+
+    void resume() {
+        foreground = true;
+        if (prefs.contains("error")) {
+            status = prefs.getString("error", "");
+            prefs.edit().remove("error").apply();
+        }
+        if (permissionRequested) {
+            permissionRequested = false;
+            if (activity.getPackageManager().canRequestPackageInstalls()) download();
+            else status = "Разрешите установку из QWidgets и повторите попытку";
+        } else if (automatic()) check(false);
+    }
+
+    void pause() { foreground = false; }
+
+    private void accept(String json) throws Exception {
+        release = json.isEmpty() ? null : StableRelease.parse(json, version);
+        status = json.isEmpty() ? "Стабильных выпусков пока нет"
+                : release == null ? "Установлена актуальная версия" : "Доступно обновление";
+    }
+
+    void check(boolean manual) {
+        long age = System.currentTimeMillis() - prefs.getLong("checked", 0);
+        if (busy() || (!manual && age >= 0 && age < 86400000L)) return;
+        UpdateDownload request = new UpdateDownload();
+        task = request;
+        status = "Проверяем GitHub…";
+        prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
+        if (manual) activity.render();
+        new Thread(() -> {
+            try {
+                String json = request.latest();
+                activity.runOnUiThread(() -> {
+                    if (task != request) return;
+                    try {
+                        accept(json);
+                        prefs.edit().putString("latest", json).putLong("checked", System.currentTimeMillis()).apply();
+                    } catch (Exception invalid) {
+                        status = "Не удалось проверить данные выпуска";
+                    }
+                    complete();
+                });
+            } catch (Exception failure) { failed(request, failure); }
+        }, "QWidgets-check").start();
+    }
+
+    void download() {
+        if (busy() || release == null) return;
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                permissionRequested = true;
+                activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName())));
+            } catch (RuntimeException blocked) {
+                permissionRequested = false;
+                status = "ГУ не позволяет открыть разрешение на установку приложений";
+                activity.render();
+            }
+            return;
+        }
+        StableRelease selected = release;
+        UpdateDownload request = new UpdateDownload();
+        task = request;
+        downloading = true;
+        status = "Загрузка…";
+        activity.render();
+        Context app = activity.getApplicationContext();
+        new Thread(() -> {
+            try {
+                PackageInstaller.Session session = request.prepare(app, selected, percent ->
+                        activity.runOnUiThread(() -> {
+                            if (task != request) return;
+                            status = percent == 100 ? "Проверяем APK…" : "Загрузка " + percent + "%";
+                            activity.progress(status);
+                        }));
+                activity.runOnUiThread(() -> {
+                    boolean install = task == request && foreground;
+                    try {
+                        UpdateDownload.finish(app, session, install);
+                        if (task != request) return;
+                        status = install ? "APK проверен. Подтвердите установку в Android" : "Загрузка отменена";
+                    } catch (RuntimeException blocked) {
+                        if (task != request) return;
+                        status = "Не удалось открыть установщик Android";
+                    }
+                    complete();
+                });
+            } catch (Exception failure) { failed(request, failure); }
+        }, "QWidgets-download").start();
+    }
+
+    private void failed(UpdateDownload request, Exception failure) {
+        activity.runOnUiThread(() -> {
+            if (task != request) return;
+            status = failure.getClass() == java.io.IOException.class && failure.getMessage() != null
+                    ? failure.getMessage() : "Ошибка обновления. Проверьте подключение и повторите попытку";
+            complete();
+        });
+    }
+
+    void cancel() {
+        if (task != null) task.cancel();
+        status = "Загрузка отменена";
+        complete();
+    }
+
+    private void complete() {
+        downloading = false;
+        task = null;
+        if (foreground) activity.refreshUpdates();
+    }
+}

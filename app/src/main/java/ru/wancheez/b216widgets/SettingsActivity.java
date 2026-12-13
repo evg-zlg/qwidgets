@@ -29,6 +29,8 @@ import ru.wancheez.b216widgets.Navigation.Point;
 public final class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private int bg, surface, ink, muted, accent, tint;
+    private Updates updates;
+    private TextView updateMenu, updateStatus;
     private int section;
     private String version;
     private String editing;
@@ -46,6 +48,7 @@ public final class SettingsActivity extends Activity {
         } catch (PackageManager.NameNotFoundException unavailable) {
             version = "—";
         }
+        updates = new Updates(this, version);
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         bg = dark ? 0xff0d1826 : 0xffeff3f7;
@@ -63,6 +66,7 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        updates.resume();
         render();
     }
 
@@ -112,7 +116,44 @@ public final class SettingsActivity extends Activity {
         return row;
     }
 
-    private void render() {
+    @Override protected void onPause() {
+        updates.pause();
+        super.onPause();
+    }
+
+    private String updateTitle() {
+        return updates.release == null ? "Обновления" : "Обновления  ●";
+    }
+
+    void refreshUpdates() {
+        if (section == 2) render();
+        else if (updateMenu != null) updateMenu.setText(updateTitle());
+    }
+
+    void progress(String text) {
+        if (section == 2) updateStatus.setText(text);
+    }
+
+    private void updatePanel(LinearLayout content) {
+        line(content, "Обновления", 30, ink, true);
+        line(content, "Установлена версия " + version, 21, muted, false);
+        StableRelease release = updates.release;
+        if (release != null) line(content, "Доступна версия " + release.version, 24, accent, true);
+        updateStatus = line(content, updates.status, 21, ink, false);
+        action(content, "Автопроверка раз в сутки   ·   " + (updates.automatic() ? "Вкл" : "Выкл"),
+                updates.automatic(), v -> updates.toggle());
+        if (updates.downloading) action(content, "Отменить загрузку", false, v -> updates.cancel());
+        if (!updates.busy()) {
+            action(content, "Проверить обновления", false, v -> updates.check(true));
+            if (release != null) action(content, "Скачать и установить", true, v -> updates.download());
+        }
+        if (release != null && !release.notes.isEmpty()) {
+            line(content, "Что нового", 24, ink, true);
+            line(content, release.notes, 19, muted, false);
+        }
+    }
+
+    void render() {
         LinearLayout root = new LinearLayout(this);
         root.setBackgroundColor(bg);
         int width = getResources().getConfiguration().screenWidthDp;
@@ -122,10 +163,11 @@ public final class SettingsActivity extends Activity {
         root.addView(menu, new LinearLayout.LayoutParams(dp(Math.min(380, width / 3)), -1));
         line(menu, "QWidgets", 30, ink, true);
         line(menu, "Q05   /   " + version, 18, muted, false);
-        String[] sections = {"Навигация", "Музыка", "О приложении"};
+        String[] sections = {"Навигация", "Музыка", updateTitle(), "О приложении"};
         for (int i = 0; i < sections.length; i++) {
             int index = i;
-            action(menu, sections[i], section == i, v -> { section = index; render(); });
+            TextView entry = action(menu, sections[i], section == i, v -> { section = index; render(); });
+            if (index == 2) updateMenu = entry;
         }
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
@@ -135,9 +177,11 @@ public final class SettingsActivity extends Activity {
         if (section == 1) {
             music(content);
         } else if (section == 2) {
+            updatePanel(content);
+        } else if (section == 3) {
             line(content, "О приложении", 32, ink, true);
             line(content, "Версия " + version + "  ·  Q05 B216  ·  Android 14", 21, muted, false);
-            line(content, "Модуль LSPosed расширяет штатный плеер и добавляет карточки климата и погоды. "
+            line(content, "Модуль LSPosed расширяет штатные карточки музыки и погоды и добавляет карточку климата. "
                     + "Штатную навигацию можно перемещать и скрывать в редакторе лаунчера.", 22, ink, false);
             line(content, "Координаты хранятся на ГУ. При построении маршрута выбранное приложение "
                     + "получает координаты пункта назначения.", 20, muted, false);
@@ -337,6 +381,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onDestroy() {
         cancelLookup();
         if (editor != null) editor.dismiss();
+        if (updates != null) updates.cancel();
         super.onDestroy();
     }
 }

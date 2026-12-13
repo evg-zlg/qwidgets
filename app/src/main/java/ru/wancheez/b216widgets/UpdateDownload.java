@@ -1,0 +1,138 @@
+package ru.wancheez.b216widgets;
+
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import java.io.*;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.Arrays;
+import java.util.function.IntConsumer;
+import javax.net.ssl.HttpsURLConnection;
+
+final class UpdateDownload {
+    private static final String LATEST = "https://api.github.com/repos/wancheez/qwidgets/releases/latest";
+    private volatile boolean cancelled;
+    private volatile HttpsURLConnection active;
+
+    void cancel() {
+        cancelled = true;
+        HttpsURLConnection connection = active;
+        if (connection != null) new Thread(connection::disconnect).start();
+    }
+
+    private void check() throws InterruptedIOException {
+        if (cancelled) throw new InterruptedIOException();
+    }
+
+    private boolean fetch(String url, OutputStream out, long limit, IntConsumer progress) throws IOException {
+        check();
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+        active = connection;
+        try {
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setRequestProperty("User-Agent", "QWidgets");
+            connection.setUseCaches(false);
+            int code = connection.getResponseCode();
+            if (code == 404 && LATEST.equals(url)) return false;
+            if (code != 200) throw new IOException("GitHub вернул код " + code);
+            try (InputStream input = connection.getInputStream()) {
+                byte[] buffer = new byte[32768];
+                long total = 0;
+                int last = -1;
+                for (int n; (n = input.read(buffer)) != -1;) {
+                    check();
+                    total += n;
+                    if (total > limit) throw new IOException("Превышен размер файла");
+                    out.write(buffer, 0, n);
+                    int percent = (int) (total * 100 / limit);
+                    if (progress != null && percent != last) {
+                        progress.accept(percent);
+                        last = percent;
+                    }
+                }
+                if (progress != null && total != limit) throw new IOException("APK загружен не полностью");
+            }
+            return true;
+        } finally {
+            active = null;
+            connection.disconnect();
+        }
+    }
+
+    String latest() throws IOException {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        if (!fetch(LATEST, data, 512 * 1024, null)) return "";
+        return data.toString("UTF-8");
+    }
+
+    PackageInstaller.Session prepare(Context context, StableRelease release, IntConsumer progress)
+            throws Exception {
+        ByteArrayOutputStream checksum = new ByteArrayOutputStream();
+        fetch(release.url + ".sha256", checksum, 4096, null);
+        String expected = checksum.toString("UTF-8").trim().split("\\s+")[0];
+        File apk = File.createTempFile("update-", ".apk", context.getCacheDir());
+        try {
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            try (OutputStream out = new DigestOutputStream(new FileOutputStream(apk), hash)) {
+                fetch(release.url, out, release.size, progress);
+            }
+            StringBuilder actual = new StringBuilder();
+            for (byte b : hash.digest()) actual.append(String.format("%02x", b & 255));
+            if (!expected.equalsIgnoreCase(actual.toString())) throw new IOException("Не совпадает SHA-256");
+            PackageManager pm = context.getPackageManager();
+            PackageManager.PackageInfoFlags flags = PackageManager.PackageInfoFlags.of(
+                    PackageManager.GET_SIGNING_CERTIFICATES);
+            PackageInfo installed = pm.getPackageInfo(context.getPackageName(), flags);
+            PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), flags);
+            if (next == null || !installed.packageName.equals(next.packageName)
+                    || !release.version.equals(next.versionName)
+                    || next.getLongVersionCode() <= installed.getLongVersionCode())
+                throw new IOException("Неверный пакет или версия APK");
+            if (next.signingInfo == null || installed.signingInfo == null || !Arrays.equals(
+                    installed.signingInfo.getApkContentsSigners(), next.signingInfo.getApkContentsSigners()))
+                throw new IOException("Подпись APK отличается от установленной");
+            check();
+            PackageInstaller installer = pm.getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(installed.packageName);
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+            int id = installer.createSession(params);
+            try {
+                PackageInstaller.Session session = installer.openSession(id);
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = session.openWrite("base.apk", 0, release.size)) {
+                    in.transferTo(out);
+                    session.fsync(out);
+                    check();
+                } catch (Exception failure) {
+                    session.close();
+                    throw failure;
+                }
+                return session;
+            } catch (Exception failure) {
+                installer.abandonSession(id);
+                throw failure;
+            }
+        } finally {
+            apk.delete();
+        }
+    }
+
+    static void finish(Context context, PackageInstaller.Session session, boolean install) {
+        try (PackageInstaller.Session opened = session) {
+            if (install) {
+                Intent callback = new Intent(context, InstallResult.class);
+                PendingIntent result = PendingIntent.getBroadcast(context, 0, callback,
+                        PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                opened.commit(result.getIntentSender());
+            } else opened.abandon();
+        }
+    }
+}
