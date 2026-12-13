@@ -1,0 +1,108 @@
+"""Check the launcher's reflected methods in dexdump output."""
+import sys
+
+ui = "Lcom/tinnove/miniapp/ui/ue/weather/"
+beans = "Lcom/tinnove/miniapp/libs/bean/"
+weather = beans + "Weather;"
+card = ui + "WeatherCardUE;"
+binding = ui + "WeatherCardBindingCustom;"
+permission = "Lcom/openos/permission/PermissionManager;"
+string = "Ljava/lang/String;"
+view = "Landroid/view/View;"
+skin = "Lcom/openos/skin/WTSkinManager;"
+info = "Lcom/openos/skin/info/SkinInfo;"
+required = {
+    (skin, "get", "()" + skin),
+    (skin, "getCurrentSkinInfo", "()" + info),
+    (info, "getSkinParams", "()Landroid/os/Bundle;"),
+    ("Lcom/tinnove/servicecard/IServiceCard;", "onSkinChange", f"({skin})V"),
+    ("Lcom/tinnove/servicecard/IServicePreviewCard;", "applyTheme", f"({skin})V"),
+    (card, "fetchData", "()V"),
+    (card, "fetchDataByLocal", "()V"),
+    (card, "onViewAttachedToWindow", f"({view})V"),
+    (card, "setCurrentWeather", f"({weather})V"),
+    (binding, "getNoDataView", "()" + view),
+    (binding, "getNoLocationView", "()" + view),
+    (card, "setWeatherUI", f"({weather})V"),
+    (card, "putWeatherData", f"({weather})V"),
+    (card, "onViewDetachedFromWindow", f"({view})V"),
+    (card, "getBinding", "()" + binding),
+    (binding, "getWeatherView", "()" + view),
+    (permission, "hasPermission", "(I)Z"),
+    (permission, "getInstance", "()" + permission),
+    (weather, "<init>", "(" + string * 2 + "I" + string * 17 + "Ljava/util/List;" + string + ")V"),
+}
+base = "Lcom/tinnove/mediacenter/cards/"
+pkg = base + "enums/PKG;"
+row = base + "ui/SourceUiState;"
+model = base + "model/SourceModel;"
+panel = base + "widget/media/BaseMediaPanel;"
+sources = base + "widget/source/BaseSourcePanel;"
+binding_type = "Landroidx/viewbinding/ViewBinding;"
+continuation = "Lkotlin/coroutines/Continuation;"
+compat = "Landroid/support/v4/media/"
+methods = [
+    ("util/GlobalContext", "get", "()Landroid/content/Context;"),
+    ("enums/PKG$DEFAULT_OTHER", "INSTANCE", base + "enums/PKG$DEFAULT_OTHER;"),
+    ("enums/PKG$OTHER", "<init>", f"({string})V"),
+    ("enums/PKG", "getPackageName", "()" + string),
+    ("ui/CardViewModel", "INSTANCE", base + "ui/CardViewModel;"),
+    ("ui/CardViewModel", "getCardUiState", "()Lkotlinx/coroutines/flow/StateFlow;"),
+    ("ui/CardUiState", "getSourceStateList", "()Ljava/util/List;"),
+    ("ui/CardUiState", "getSourceModel", "()" + model),
+    ("model/SourceModel", "getPkg", "()" + pkg),
+    ("model/SourceModel", "getExtra", "()Ljava/lang/Object;"),
+    ("view/LifecycleConstraintLayout", "dispatchTouchEvent", "(Landroid/view/MotionEvent;)Z"),
+    ("widget/media/BaseMediaPanel", "getMediaNextButton", "()Lwtcl/lib/widget/WTButton;"),
+    ("widget/media/BaseMediaPanel", "getMediaPreButton", "()Lwtcl/lib/widget/WTButton;"),
+    ("model/SourceModel", "getHasData", "()Z"),
+    ("model/MediaModel", "getState", "()I"),
+    ("ui/SourceUiState", "<init>", f"({pkg}ZZZ)V"),
+    ("ui/SourceUiState", "getPkg", "()" + pkg),
+    ("ui/UiAction$ActiveSourceAction", "getPkg", "()" + pkg),
+    ("ui/AbsViewModel", "doAction", f"({base}ui/UiAction;{continuation})Ljava/lang/Object;"),
+    ("widget/media/BaseMediaPanel", "getMediaToggleButton", "()Lwtcl/lib/widget/WTButton;"),
+    ("widget/media/BaseMediaPanel", "onClick", f"({view})V"),
+    ("widget/media/BaseMediaPanel", "binding", binding_type),
+    ("widget/media/BaseMediaPanel", "getMediaSourceIcon", f"({binding_type})Landroid/widget/ImageView;"),
+    ("widget/media/BaseMediaPanel$listenSourceIcon$1$2", "this$0", panel),
+    ("widget/media/BaseMediaPanel$listenSourceIcon$1$2", "emit", f"(Lkotlin/Pair;{continuation})Ljava/lang/Object;"),
+    ("widget/media/BaseMediaPanel$listenMediaEnabled$1$3", "this$0", panel),
+    ("widget/media/BaseMediaPanel$listenMediaEnabled$1$3", "emit", f"(Z{continuation})Ljava/lang/Object;"),
+    ("widget/source/BaseSourcePanel$createSourceAdapter$2", "this$0", sources),
+    ("widget/source/BaseSourcePanel$createSourceAdapter$2", "invoke", f"({binding_type}{row})V"),
+    ("widget/source/BaseSourcePanel", "getItemSourceName", f"({binding_type}){base}widget/ThemeTextView;"),
+    ("widget/source/BaseSourcePanel", "getItemSourceIcon", f"({binding_type})Landroid/widget/ImageView;"),
+    ("repos/MediaSessionScopeWrapper", "generateMediaModel",
+     f"({compat}session/MediaControllerCompat;{compat}MediaMetadataCompat;"
+     f"{compat}session/PlaybackStateCompat;Landroid/os/Bundle;{string}){base}model/MediaModel;"),
+]
+required.add((compat + "session/MediaControllerCompat;", "getMediaController", "()Ljava/lang/Object;"))
+required.update((base + cls + ";", member, signature) for cls, member, signature in methods)
+area = "Lcom/tinnove/outgoingcard/sdk/business/ServiceAreaCard/"
+entity = "Lcom/tinnove/servicecard/CardEntity;"
+required.update({
+    (entity, "getClassName", "()" + string),
+    (entity, "getPriority", "()I"),
+    (entity, "setDisplayed", "(Z)V"),
+    ("Lcom/tinnove/servicearea/DynamicManager;", "swapGuideItemTops", "(Z)V"),
+    (area + "base/BaseSearchCardView;", "onClick", f"({view})V"),
+    (area + "SearchCard/SearchCardView;", "<init>", "(Landroid/content/Context;)V"),
+    (area + "TBTCard/view/StateCardView;", "<init>", "(Landroid/content/Context;)V"),
+})
+for button in ("search_tv", "img_home", "img_folder", "img_address"):
+    required.add(("Lcom/tinnove/outgoingcard/sdk/R$id;", button, "I"))
+owners = {entry[0] for entry in required}
+owner = name = None
+for line in sys.stdin:
+    if line.startswith("  Class descriptor"):
+        owner = line.split("'")[1]
+        name = None
+    elif owner in owners:
+        if line.startswith("      name "):
+            name = line.split("'")[1]
+        elif line.startswith("      type "):
+            required.discard((owner, name, line.split("'")[1]))
+if required:
+    sys.exit(f"Missing launcher members {required}")
+print("Climate theme, weather, navigation and media DEX contract passed")

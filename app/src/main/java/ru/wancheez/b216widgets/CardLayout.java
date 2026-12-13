@@ -1,0 +1,94 @@
+package ru.wancheez.b216widgets;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** The launcher stores only native cards. Our list contains visible cards in display order. */
+final class CardLayout {
+    static final String CLIMATE = "ru.wancheez.b216widgets.ClimateCard";
+    static final String WEATHER = "ru.wancheez.b216widgets.WeatherCard";
+    static final String[] IDS = {CLIMATE, WEATHER};
+
+    static boolean custom(String id) {
+        return Arrays.asList(IDS).contains(id);
+    }
+
+    static final class Saved {
+        final String nativeCards;
+        final String state;
+
+        Saved(String nativeCards, String state) {
+            this.nativeCards = nativeCards;
+            this.state = state;
+        }
+    }
+
+    static String initialize(String state, List<String> stock) throws JSONException {
+        if (!state.isEmpty()) return state;
+        JSONArray defaults = new JSONArray();
+        for (String id : IDS) defaults.put(placement(id, stock.size(), stock));
+        return defaults.toString();
+    }
+
+    private static JSONObject placement(String id, int index, List<String> stock) throws JSONException {
+        return new JSONObject().put("id", id).put("index", index)
+                .put("before", index == 0 ? "" : stock.get(index - 1))
+                .put("after", index == stock.size() ? "" : stock.get(index));
+    }
+
+    static Saved save(String json) throws JSONException {
+        JSONArray selected = new JSONArray(json);
+        JSONArray nativeCards = new JSONArray();
+        List<String> stock = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < selected.length(); i++) {
+            JSONObject card = selected.getJSONObject(i);
+            String id = card.getString("className");
+            if (!seen.add(id)) throw new IllegalArgumentException("Duplicate card: " + id);
+            if (!custom(id)) {
+                stock.add(id);
+                nativeCards.put(card);
+            }
+        }
+        JSONArray placements = new JSONArray();
+        for (int i = 0; i < selected.length(); i++) {
+            String id = selected.getJSONObject(i).getString("className");
+            if (custom(id)) placements.put(placement(id, i - placements.length(), stock));
+        }
+        return new Saved(placements.length() == 0 ? json : nativeCards.toString(), placements.toString());
+    }
+
+    static List<String> restore(String state, List<String> stock) {
+        List<String> result = new ArrayList<>();
+        try {
+            JSONArray placements = new JSONArray(state);
+            for (int position = 0; position <= stock.size(); position++) {
+                for (int i = 0; i < placements.length(); i++) {
+                    JSONObject place = placements.getJSONObject(i);
+                    String id = place.getString("id");
+                    if (custom(id) && !result.contains(id) && restoreIndex(place, stock) == position) {
+                        result.add(id);
+                    }
+                }
+                if (position < stock.size()) result.add(stock.get(position));
+            }
+        } catch (JSONException invalid) {
+            return new ArrayList<>(stock);
+        }
+        return result;
+    }
+
+    private static int restoreIndex(JSONObject place, List<String> stock) throws JSONException {
+        int after = stock.indexOf(place.getString("after"));
+        if (after >= 0) return after;
+        int before = stock.indexOf(place.getString("before"));
+        if (before >= 0) return before + 1;
+        return Math.min(place.getInt("index"), stock.size());
+    }
+}

@@ -1,0 +1,5 @@
+City names and coordinates: HFLabs, Города России, data from DaData.ru.
+Source: https://github.com/hflabs/city
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
+Changes: selected city name and coordinates, rounded to five decimal places, deduplicated and exported as TSV. This TSV is licensed under CC BY-SA 4.0.

@@ -1,0 +1,350 @@
+package ru.wancheez.b216widgets;
+
+import android.content.Context;
+import android.graphics.Rect;
+import android.media.session.MediaController;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+final class StockPlayerHook {
+    private static final String BASE = "com.tinnove.mediacenter.cards.";
+    private final ClassLoader loader;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, Object> entries = new LinkedHashMap<>();
+    private final Map<View, Boolean> forced = new WeakHashMap<>();
+    private final Class<?> continuation;
+    private final Method context, flow, value, source;
+    private final Field instance;
+    private StockPlayback playback;
+    private List<String> installed;
+
+    static void install(ClassLoader loader) {
+        try {
+            StockPlayerHook hook = new StockPlayerHook(loader);
+            hook.observe();
+            hook.controls();
+            hook.sources();
+            hook.skipButtons();
+            hook.sourceIcon();
+            hook.startup();
+            StockPlayback.log("hooks ready");
+        } catch (Exception | LinkageError failure) {
+            StockPlayback.log("setup failed " + failure);
+        }
+    }
+
+    private StockPlayerHook(ClassLoader loader) throws ReflectiveOperationException {
+        this.loader = loader;
+        continuation = loader.loadClass("kotlin.coroutines.Continuation");
+        context = type("util.GlobalContext").getMethod("get");
+        Class<?> vm = type("ui.CardViewModel");
+        instance = vm.getField("INSTANCE");
+        flow = vm.getMethod("getCardUiState");
+        value = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        source = type("ui.CardUiState").getMethod("getSourceModel");
+    }
+
+    private Class<?> type(String name) throws ClassNotFoundException {
+        return loader.loadClass(BASE + name);
+    }
+
+    private StockPlayback player() throws ReflectiveOperationException {
+        if (playback == null) playback = new StockPlayback((Context) context.invoke(null));
+        return playback;
+    }
+
+    private List<String> available() throws ReflectiveOperationException {
+        if (installed == null) {
+            installed = player().available();
+            StockPlayback.log("installed " + installed);
+        }
+        return installed;
+    }
+
+    private interface Callback {
+        void run(XC_MethodHook.MethodHookParam param) throws Exception;
+    }
+
+    private static void hook(Method method, boolean before, Callback callback) {
+        XposedBridge.hookMethod(method, new XC_MethodHook() {
+            private void safely(MethodHookParam param) {
+                try {
+                    callback.run(param);
+                } catch (Exception | LinkageError failure) {
+                    StockPlayback.log(method.getName() + " failed " + failure.getClass().getSimpleName());
+                }
+            }
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (before) safely(p);
+            }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (!before && !p.hasThrowable()) safely(p);
+            }
+        });
+    }
+
+    private void startup() throws ReflectiveOperationException {
+        Method getPkg = type("model.SourceModel").getMethod("getPkg");
+        Method name = type("enums.PKG").getMethod("getPackageName");
+        Class<?> empty = type("enums.PKG$DEFAULT");
+        Class<?> other = type("enums.PKG$DEFAULT_OTHER");
+        hook(android.app.Instrumentation.class.getMethod("callApplicationOnCreate",
+                android.app.Application.class), false, p -> {
+            Context app = (Context) p.args[0];
+            if (!"com.tinnove.launcher".equals(app.getPackageName())) return;
+            if (playback == null) playback = new StockPlayback(app);
+            playback.installStartup(() -> {
+                Object pkg = getPkg.invoke(currentSource());
+                if (empty.isInstance(pkg) || other.isInstance(pkg)) return true;
+                String id = (String) name.invoke(pkg);
+                return id != null && MediaPackages.PLAYERS.contains(id);
+            });
+        });
+    }
+
+    private void observe() throws ReflectiveOperationException {
+        Class<?> controller = loader.loadClass("android.support.v4.media.session.MediaControllerCompat");
+        Class<?> model = type("model.MediaModel");
+        Method packageName = controller.getMethod("getPackageName");
+        Method state = model.getMethod("getState");
+        Method generate = type("repos.MediaSessionScopeWrapper").getDeclaredMethod("generateMediaModel",
+                controller, loader.loadClass("android.support.v4.media.MediaMetadataCompat"),
+                loader.loadClass("android.support.v4.media.session.PlaybackStateCompat"),
+                android.os.Bundle.class, String.class);
+        hook(generate, false, p -> {
+            Object media = p.getResult();
+            if (media == null) return;
+            int status = (int) state.invoke(media);
+            String pkg = (String) packageName.invoke(p.args[0]);
+            main.post(() -> {
+                try {
+                    player().state(pkg, status);
+                } catch (Exception | LinkageError failure) {
+                    StockPlayback.log("remember player failed " + failure.getClass().getSimpleName());
+                }
+            });
+        });
+    }
+
+    private Object currentSource() throws ReflectiveOperationException {
+        return source.invoke(value.invoke(flow.invoke(instance.get(null))));
+    }
+
+    private MediaController skipTarget(Method extra, Class<?> compat, Method unwrap)
+            throws ReflectiveOperationException {
+        Object sourceModel = currentSource();
+        if (sourceModel == null) return null;
+        Object controller = extra.invoke(sourceModel);
+        if (!compat.isInstance(controller)) return null;
+        Object raw = unwrap.invoke(controller);
+        if (!(raw instanceof MediaController)) return null;
+        MediaController session = (MediaController) raw;
+        String id = session.getPackageName();
+        return id != null && MediaPackages.PLAYERS.contains(id) ? session : null;
+    }
+
+    private void controls() throws ReflectiveOperationException {
+        Class<?> panel = type("widget.media.BaseMediaPanel");
+        Method toggle = panel.getMethod("getMediaToggleButton");
+        Class<?> collector = type("widget.media.BaseMediaPanel$listenMediaEnabled$1$3");
+        Field owner = collector.getDeclaredField("this$0");
+        owner.setAccessible(true);
+        Method hasData = type("model.SourceModel").getMethod("getHasData");
+        Method getPkg = type("model.SourceModel").getMethod("getPkg");
+        Method name = type("enums.PKG").getMethod("getPackageName");
+        Class<?> empty = type("enums.PKG$DEFAULT");
+
+        hook(collector.getDeclaredMethod("emit", boolean.class, continuation), false, p -> {
+            View button = (View) toggle.invoke(owner.get(p.thisObject));
+            boolean fallback = !(boolean) p.args[0] && !available().isEmpty();
+            if (fallback) {
+                button.setEnabled(true);
+                button.setClickable(true);
+            }
+            forced.put(button, fallback);
+        });
+        hook(panel.getMethod("onClick", View.class), true, p -> {
+            View button = (View) p.args[0];
+            if (button != toggle.invoke(p.thisObject)) return;
+            player().cancel();
+            if (Boolean.TRUE.equals(button.getTag())) return; // OEM pause
+            Object current = currentSource();
+            Object pkg = getPkg.invoke(current);
+            String id = (String) name.invoke(pkg);
+            boolean ours = id != null && MediaPackages.PLAYERS.contains(id);
+            if (ours || empty.isInstance(pkg) || Boolean.TRUE.equals(forced.get(button))
+                    || !(boolean) hasData.invoke(current)) {
+                if (player().start(ours && (boolean) hasData.invoke(current) ? id : null)) p.setResult(null);
+            }
+        });
+    }
+
+    // The card itself opens the player. Consume taps in either visible skip button
+    // before either the panel's key listener or the parent card can handle them.
+    private void skipButtons() throws ReflectiveOperationException {
+        Class<?> panel = type("widget.media.BaseMediaPanel");
+        Method next = panel.getMethod("getMediaNextButton");
+        Method previous = panel.getMethod("getMediaPreButton");
+        Class<?> layout = type("view.LifecycleConstraintLayout");
+        Class<?> compat = loader.loadClass("android.support.v4.media.session.MediaControllerCompat");
+        Method unwrap = compat.getMethod("getMediaController");
+        Method extra = type("model.SourceModel").getMethod("getExtra");
+        Map<View, SkipPress> presses = new WeakHashMap<>();
+
+        hook(layout.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class), true, p -> {
+            if (!panel.isInstance(p.thisObject)) return;
+            ViewGroup group = (ViewGroup) p.thisObject;
+            MotionEvent event = (MotionEvent) p.args[0];
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                presses.remove(group);
+                SkipPress.Direction direction;
+                if (inside(group, (View) next.invoke(group), event)) direction = SkipPress.Direction.NEXT;
+                else if (inside(group, (View) previous.invoke(group), event)) direction = SkipPress.Direction.PREVIOUS;
+                else return;
+                MediaController target = skipTarget(extra, compat, unwrap);
+                if (target == null) return;
+                presses.put(group, new SkipPress(direction, target.getSessionToken(), event.getX(), event.getY(),
+                        ViewConfiguration.get(group.getContext()).getScaledTouchSlop()));
+                p.setResult(true);
+                return;
+            }
+            SkipPress press = presses.get(group);
+            if (press == null) return;
+            p.setResult(true);
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) presses.remove(group);
+            press.move(event.getX(), event.getY(), event.getPointerCount());
+            if (action != MotionEvent.ACTION_UP || press.cancelled()) return;
+            Method original = press.direction == SkipPress.Direction.NEXT ? next : previous;
+            View button = (View) original.invoke(group);
+            if (!inside(group, button, event)) return;
+            MediaController current = skipTarget(extra, compat, unwrap);
+            if (current != null && press.matches(current.getSessionToken()))
+                player().skip(current, press.direction);
+        });
+
+        // Accessibility and programmatic clicks do not pass through dispatchTouchEvent.
+        hook(panel.getMethod("onClick", View.class), true, p -> {
+            SkipPress.Direction direction;
+            if (p.args[0] == next.invoke(p.thisObject)) direction = SkipPress.Direction.NEXT;
+            else if (p.args[0] == previous.invoke(p.thisObject)) direction = SkipPress.Direction.PREVIOUS;
+            else return;
+            MediaController target = skipTarget(extra, compat, unwrap);
+            if (target == null) return;
+            p.setResult(null);
+            player().skip(target, direction);
+        });
+    }
+
+    private static boolean inside(ViewGroup panel, View button, MotionEvent event) {
+        if (button == null || !button.isShown() || button.getAlpha() == 0) return false;
+        Rect bounds = new Rect();
+        if (!button.getLocalVisibleRect(bounds)) return false;
+        panel.offsetDescendantRectToMyCoords(button, bounds);
+        return bounds.contains((int) event.getX(), (int) event.getY());
+    }
+
+    // Only the list returned to the adapter is extended. Never change PKG.OTHER.canActive,
+    // the launcher's useCaseList, or the OEM action for any existing source.
+    private String entry(Object pkg) {
+        for (Map.Entry<String, Object> e : entries.entrySet()) if (e.getValue() == pkg) return e.getKey();
+        return null;
+    }
+
+    private static void applyAppIcon(ImageView image, String id)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        image.setImageDrawable(image.getContext().getPackageManager().getApplicationIcon(id));
+    }
+
+    private void sourceIcon() throws ReflectiveOperationException {
+        Class<?> panel = type("widget.media.BaseMediaPanel");
+        Class<?> collector = type("widget.media.BaseMediaPanel$listenSourceIcon$1$2");
+        Class<?> pair = loader.loadClass("kotlin.Pair");
+        Method first = pair.getMethod("component1");
+        Method name = type("enums.PKG").getMethod("getPackageName");
+        Field owner = collector.getDeclaredField("this$0");
+        Field binding = panel.getDeclaredField("binding");
+        owner.setAccessible(true);
+        binding.setAccessible(true);
+        Method icon = panel.getMethod("getMediaSourceIcon", binding.getType());
+
+        // The launcher resets the icon on both source and enabled-state changes.
+        hook(collector.getDeclaredMethod("emit", pair, continuation), false, p -> {
+            String id = (String) name.invoke(first.invoke(p.args[0]));
+            if (id == null || !MediaPackages.PLAYERS.contains(id)) return;
+            Object target = owner.get(p.thisObject);
+            applyAppIcon((ImageView) icon.invoke(target, binding.get(target)), id);
+        });
+    }
+
+    private void sources() throws ReflectiveOperationException {
+        Class<?> pkg = type("enums.PKG");
+        Class<?> state = type("ui.SourceUiState");
+        Class<?> card = type("ui.CardUiState");
+        Class<?> action = type("ui.UiAction$ActiveSourceAction");
+        Constructor<?> other = type("enums.PKG$OTHER").getConstructor(String.class);
+        Constructor<?> item = state.getConstructor(pkg, boolean.class, boolean.class, boolean.class);
+        Method itemPkg = state.getMethod("getPkg");
+        Method actionPkg = action.getMethod("getPkg");
+        Method sourcePkg = type("model.SourceModel").getMethod("getPkg");
+        Method name = pkg.getMethod("getPackageName");
+        Field unit = loader.loadClass("kotlin.Unit").getField("INSTANCE");
+        Class<?> binder = type("widget.source.BaseSourcePanel$createSourceAdapter$2");
+        Field owner = binder.getDeclaredField("this$0");
+        owner.setAccessible(true);
+        Class<?> binding = loader.loadClass("androidx.viewbinding.ViewBinding");
+        Class<?> panel = type("widget.source.BaseSourcePanel");
+        Method label = panel.getMethod("getItemSourceName", binding);
+        Method icon = panel.getMethod("getItemSourceIcon", binding);
+        for (String id : MediaPackages.PLAYERS) entries.put(id, other.newInstance(id));
+
+        hook(binder.getDeclaredMethod("invoke", binding, state), false, p -> {
+            String id = entry(itemPkg.invoke(p.args[1]));
+            if (id == null) return;
+            Object target = owner.get(p.thisObject);
+            TextView text = (TextView) label.invoke(target, p.args[0]);
+            text.setText(MediaPackages.label(id));
+            ImageView image = (ImageView) icon.invoke(target, p.args[0]);
+            applyAppIcon(image, id);
+        });
+        hook(type("ui.AbsViewModel").getDeclaredMethod("doAction", type("ui.UiAction"), continuation),
+                true, p -> {
+            if (!action.isInstance(p.args[0])) return;
+            player().cancel();
+            String id = entry(actionPkg.invoke(p.args[0]));
+            if (id == null) return;
+            StockPlayback.log("selected " + id);
+            p.setResult(unit.get(null));
+            if (!player().start(id)) Toast.makeText((Context) context.invoke(null),
+                    "Не удалось запустить " + MediaPackages.label(id), Toast.LENGTH_SHORT).show();
+        });
+        hook(card.getMethod("getSourceStateList"), false, p -> {
+            if (available().isEmpty()) return;
+            Object current = sourcePkg.invoke(source.invoke(p.thisObject));
+            String selected = (String) name.invoke(current);
+            List<Object> rows = new ArrayList<>();
+            for (String id : available()) {
+                rows.add(item.newInstance(entries.get(id), id.equals(selected), true, true));
+            }
+            rows.addAll((List<?>) p.getResult());
+            p.setResult(rows);
+        });
+    }
+}

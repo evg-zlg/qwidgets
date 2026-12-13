@@ -1,0 +1,37 @@
+# Local vehicle data and archived third-party project
+/Q05-B216-dump/
+/legacy/
+
+# Android SDK, build outputs and test extracts
+/build/
+.gradle/
+local.properties
+*.apk
+*.idsig
+*.dex
+*.class
+
+# Signing material and local configuration
+*.p12
+*.jks
+*.keystore
+*.key
+*.pem
+password
+keystore.properties
+.env
+.env.*
+
+# IDE, assistant and machine-local files
+/.agents/
+/.aws/
+/.codex/
+.idea/
+.vscode/
+*.iml
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
+AGENTS.md

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+json=${JSON_JAR:-build/tools/json-20240303.jar}
+tools=${B216_BUILD_TOOLS:-build/tools/android-14}
+platform=${ANDROID_JAR:-build/tools/android-34/android.jar}
+mkdir -p build/tests
+javac --release 11 -cp "$json:$platform" -d build/tests \
+    app/src/main/java/ru/wancheez/b216widgets/{CardLayout,CabinReading,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
+    tests/{CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
+java -cp "build/tests:$json" ru.wancheez.b216widgets.CardLayoutTest
+java -cp build/tests ru.wancheez.b216widgets.MediaPackagesTest
+java -ea -cp build/tests ru.wancheez.b216widgets.AutoplayTest
+java -ea -cp build/tests ru.wancheez.b216widgets.NavigationTest
+java -ea -cp "build/tests:$platform" ru.wancheez.b216widgets.ClimateThemeTest
+"$tools/dexdump" -d Q05-B216-dump/dump/apk/com.wt.airconditioner/WT_AirConditioner.apk |
+    python3 tests/check_native_contract.py /dev/stdin
+java -ea -cp "build/tests:$json:$platform" ru.wancheez.b216widgets.StockWeatherTest
+unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes3.dex > build/tests/launcher.dex
+unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes4.dex > build/tests/navigation.dex
+unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes.dex > build/tests/compat.dex
+"$tools/dexdump" build/tests/compat.dex build/tests/launcher.dex build/tests/navigation.dex | python3 tests/check_launcher_contract.py
