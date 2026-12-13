@@ -3,5 +3,9 @@
         <item>com.tinnove.launcher</item>
         <item>com.wt.airconditioner</item>
         <item>com.wt.vehiclecenter</item>
+        <item>com.spotify.music</item>
+        <item>YandexMusicLite.KorenskoyR</item>
+        <item>ru.yandex.music</item>
+        <item>ru.yandex.mobile.fmradio</item>
     </string-array>
 </resources>

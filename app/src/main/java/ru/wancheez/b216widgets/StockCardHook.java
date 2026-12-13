@@ -34,6 +34,10 @@ public final class StockCardHook implements IXposedHookLoadPackage {
     private volatile boolean ready;
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam load) {
+        if (load.packageName != null && MediaPackages.PLAYERS.contains(load.packageName)) {
+            PlayerLogoHook.install(load.packageName);
+            return;
+        }
         if (NativeControls.accepts(load)) { NativeSurfaceHost.install(load); return; }
         if (!LAUNCHER.equals(load.packageName)) return;
         try {
