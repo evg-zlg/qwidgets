@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ru.wancheez.b216widgets"
-    android:versionCode="12"
+    android:versionCode="13"
     android:versionName="1.0.3">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
