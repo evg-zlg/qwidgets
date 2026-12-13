@@ -12,8 +12,7 @@ import org.json.JSONObject;
 /** The launcher stores only native cards. Our list contains visible cards in display order. */
 final class CardLayout {
     static final String CLIMATE = "ru.wancheez.b216widgets.ClimateCard";
-    static final String WEATHER = "ru.wancheez.b216widgets.WeatherCard";
-    static final String[] IDS = {CLIMATE, WEATHER};
+    static final String[] IDS = {CLIMATE};
 
     static boolean custom(String id) {
         return Arrays.asList(IDS).contains(id);

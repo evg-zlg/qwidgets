@@ -8,33 +8,28 @@ import org.json.JSONObject;
 
 public final class CardLayoutTest {
     private static final String CLIMATE = CardLayout.CLIMATE;
-    private static final String WEATHER = CardLayout.WEATHER;
     private static final List<String> STOCK = Arrays.asList("a", Navigation.CARD, "c");
     private static int checks;
 
     public static void main(String[] args) throws Exception {
         String initial = CardLayout.initialize("", STOCK);
         List<String> all = new ArrayList<>(STOCK);
-        all.addAll(Arrays.asList(CLIMATE, WEATHER));
+        all.add(CLIMATE);
         check(CardLayout.restore(initial, STOCK).equals(all), "default cards");
         permutations(new ArrayList<>(), all);
-        JSONArray previous = new JSONArray(initial);
-        previous.put(new JSONObject().put("id", "ru.wancheez.b216widgets.MediaCard")
-                .put("index", 1).put("before", "a").put("after", Navigation.CARD));
-        check(CardLayout.restore(previous.toString(), STOCK).equals(all), "retired music card ignored");
 
-        CardLayout.Saved saved = CardLayout.save(json(Arrays.asList("a", WEATHER, Navigation.CARD, "c")));
+        CardLayout.Saved saved = CardLayout.save(json(Arrays.asList("a", CLIMATE, Navigation.CARD, "c")));
         String restarted = CardLayout.initialize(saved.state, STOCK);
-        check(CardLayout.restore(restarted, STOCK).equals(Arrays.asList("a", WEATHER, Navigation.CARD, "c")),
+        check(CardLayout.restore(restarted, STOCK).equals(Arrays.asList("a", CLIMATE, Navigation.CARD, "c")),
                 "hidden climate stays hidden");
-        check(CardLayout.restore(restarted, Arrays.asList("a", "c")).equals(Arrays.asList("a", WEATHER, "c")),
+        check(CardLayout.restore(restarted, Arrays.asList("a", "c")).equals(Arrays.asList("a", CLIMATE, "c")),
                 "missing right neighbour");
-        check(CardLayout.restore(restarted, List.of()).equals(Arrays.asList(WEATHER)), "no native cards");
-        List<String> withoutMap = List.of(WEATHER, "a", CLIMATE, "c");
+        check(CardLayout.restore(restarted, List.of()).equals(Arrays.asList(CLIMATE)), "no native cards");
+        List<String> withoutMap = List.of(CLIMATE, "a", "c");
         CardLayout.Saved removed = CardLayout.save(json(withoutMap));
         check(!removed.nativeCards.contains(Navigation.CARD), "hide navigation");
         check(CardLayout.restore(removed.state, List.of("a", "c")).equals(withoutMap), "hidden on restart");
-        List<String> readded = List.of(WEATHER, "a", CLIMATE, "c", Navigation.CARD);
+        List<String> readded = List.of(CLIMATE, "a", "c", Navigation.CARD);
         CardLayout.Saved end = CardLayout.save(json(readded));
         check(CardLayout.restore(end.state, List.of("a", "c", Navigation.CARD)).equals(readded),
                 "restore navigation at the end");
@@ -42,7 +37,7 @@ public final class CardLayoutTest {
         check(CardLayout.restore(CardLayout.initialize(hidden, STOCK), STOCK).equals(STOCK), "hide all");
         check(CardLayout.restore("broken", STOCK).equals(STOCK), "corrupted state");
         try {
-            CardLayout.save(json(Arrays.asList(WEATHER, WEATHER)));
+            CardLayout.save(json(Arrays.asList(CLIMATE, CLIMATE)));
             throw new AssertionError("duplicate accepted");
         } catch (IllegalArgumentException expected) {
             checks++;

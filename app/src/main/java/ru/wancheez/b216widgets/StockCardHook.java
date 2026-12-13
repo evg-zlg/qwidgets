@@ -24,7 +24,7 @@ import org.json.JSONObject;
 /** Native B216 cards, persisted separately from stock card lists. */
 public final class StockCardHook implements IXposedHookLoadPackage {
     private static final String LAUNCHER = "com.tinnove.launcher";
-    private static final String[] LABELS = {"Климат", "Погода"};
+    private static final String[] LABELS = {"Климат"};
     private static final String APK_SHA256 =
             "6c9222306af43c32741677020c83b05d6b3f58cb775e8258cce61c7955109f50";
     private static final String CARDS = "key_shared_preferences_cards";
@@ -65,7 +65,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                             if (param.args[0] == null) return;
                             android.view.View item = (android.view.View)
                                     XposedHelpers.getObjectField(param.args[0], "itemView");
-                            if (item != null && item.findViewWithTag(WeatherCard.DRAG_TAG) != null) {
+                            if (item != null && item.findViewWithTag(NativeSurfaceCard.class) != null) {
                                 param.setResult(null);
                             }
                         }
@@ -263,8 +263,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
     private static Object cardView(Class<?> api, Context context, String id) {
         boolean preview = api.getName().endsWith("IServicePreviewCard");
         android.view.View content;
-        if (CardLayout.WEATHER.equals(id)) content = new WeatherCard(context, preview);
-        else if (CardLayout.CLIMATE.equals(id)) content = new NativeSurfaceCard(context, preview);
+        if (CardLayout.CLIMATE.equals(id)) content = new NativeSurfaceCard(context, preview);
         else throw new IllegalArgumentException("Unknown card: " + id);
         android.view.View view = new CardFrame(content, preview);
         return Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api},
