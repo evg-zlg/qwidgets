@@ -111,12 +111,12 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                                 SharedPreferences storage = (SharedPreferences) sharedPreferences.get(null);
                                 CardLayout.Saved saved = CardLayout.save(json);
                                 // Store the native list and our placement in one transaction.
-                                boolean written = storage.edit()
-                                        .putString(DISPLAY, saved.nativeCards)
-                                        .putString(PLACEMENT, saved.state).commit();
-                                param.setResult(written);
-                                XposedBridge.log("B216StockCard: saved placement=" + saved.state
-                                        + " committed=" + written);
+                                if (!saved.nativeCards.equals(storage.getString(DISPLAY, ""))
+                                        || !saved.state.equals(storage.getString(PLACEMENT, ""))) {
+                                    storage.edit().putString(DISPLAY, saved.nativeCards)
+                                            .putString(PLACEMENT, saved.state).apply();
+                                }
+                                param.setResult(true);
                                 return;
                             }
                             param.args[1] = withoutModuleCards(param.args[1], getId);
@@ -148,9 +148,10 @@ public final class StockCardHook implements IXposedHookLoadPackage {
 
         XposedHelpers.findAndHookMethod(previewCache, "getPreviewCard", Context.class, String.class,
                 new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) throws Exception {
                         if (ready && CardLayout.custom((String) param.args[1])) {
-                            param.setResult(cardView(previewCard, (Context) param.args[0], (String) param.args[1]));
+                            param.setResult(preview(param.thisObject, previewCard,
+                                    (Context) param.args[0], (String) param.args[1]));
                         }
                     }
                 });
@@ -203,8 +204,8 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                         }
                         List<String> ids = new ArrayList<>(nativeCards.keySet());
                         String state = CardLayout.initialize(storage.getString(PLACEMENT, ""), ids);
-                        if (!storage.edit().putString(PLACEMENT, state).commit())
-                            throw new IllegalStateException("Placement commit failed");
+                        if (!state.equals(storage.getString(PLACEMENT, "")))
+                            storage.edit().putString(PLACEMENT, state).apply();
                         List<Object> restored = new ArrayList<>();
                         for (String id : CardLayout.restore(state, ids)) {
                             Object card = custom.containsKey(id) ? custom.get(id) : nativeCards.get(id);
@@ -272,6 +273,33 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         return value;
     }
 
+    private static final java.util.Set<android.util.LruCache<String, Object>> previews =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    static void clearPreviews() {
+        for (android.util.LruCache<String, Object> cache : previews) cache.evictAll();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object preview(Object owner, Class<?> api, Context context, String id) throws Exception {
+        String key = "QWidgets.previews";
+        android.util.LruCache<String, Object> cache =
+                (android.util.LruCache<String, Object>) XposedHelpers.getAdditionalInstanceField(owner, key);
+        if (cache == null) {
+            cache = new android.util.LruCache<>(8);
+            XposedHelpers.setAdditionalInstanceField(owner, key, cache);
+            previews.add(cache);
+        }
+        Object card = cache.get(id);
+        if (card != null) {
+            android.view.View root = (android.view.View) api.getMethod("rootView").invoke(card);
+            if (root.getParent() == null && root.getContext() == context) return card;
+        }
+        card = cardView(api, context, id);
+        cache.put(id, card);
+        return card;
+    }
+
     private static Object cardView(Class<?> api, Context context, String id) {
         boolean preview = api.getName().endsWith("IServicePreviewCard");
         android.view.View content;
@@ -296,7 +324,17 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                 });
     }
 
-    static String sha256(String path) throws Exception {
+    private static final android.util.LruCache<String, String> digests = new android.util.LruCache<>(4);
+
+    private static String identity(android.system.StructStat stat) {
+        return stat.st_dev + ":" + stat.st_ino + ":" + stat.st_size + ":" + stat.st_mtim.tv_sec
+                + ":" + stat.st_mtim.tv_nsec + ":" + stat.st_ctim.tv_sec + ":" + stat.st_ctim.tv_nsec;
+    }
+
+    static synchronized String sha256(String path) throws Exception {
+        String key = identity(android.system.Os.stat(path));
+        String known = digests.get(key);
+        if (known != null) return known;
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (FileInputStream input = new FileInputStream(path)) {
             byte[] bytes = new byte[65536];
@@ -305,6 +343,10 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         }
         StringBuilder hex = new StringBuilder();
         for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 255));
-        return hex.toString();
+        if (!key.equals(identity(android.system.Os.stat(path))))
+            throw new java.io.IOException("APK changed during verification");
+        String hash = hex.toString();
+        digests.put(key, hash);
+        return hash;
     }
 }

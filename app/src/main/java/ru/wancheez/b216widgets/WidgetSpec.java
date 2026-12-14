@@ -91,6 +91,16 @@ final class WidgetSpec {
     String id = PREFIX + UUID.randomUUID(), name = "Мой виджет";
     final List<Block> blocks = new ArrayList<>();
 
+    boolean sameLayout(WidgetSpec other) {
+        if (other == null || blocks.size() != other.blocks.size()) return false;
+        for (int i = 0; i < blocks.size(); i++) {
+            Block a = blocks.get(i), b = other.blocks.get(i);
+            if (a.kind != b.kind || a.pos != b.pos || a.width != b.width || a.height != b.height
+                    || !a.label.equals(b.label) || !Objects.equals(a.component, b.component)) return false;
+        }
+        return true;
+    }
+
     boolean fits(Block b) {
         if (b.pos < 0 || b.pos >= 8 || b.width < b.kind.min || b.width > 4 - b.pos%4
                 || b.height < 1 || b.height > 2 - b.pos/4) return false;

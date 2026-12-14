@@ -1,6 +1,12 @@
 package ru.wancheez.b216widgets;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -23,11 +29,17 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
     private final StockPlayback player;
     private final Map<View, Kind> cells = new LinkedHashMap<>();
     private MediaController active;
-    private MediaMetadata metadata;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ThreadPoolExecutor covers = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final Object coverKey = new Object();
+    private int coverVersion;
+    private String track = "—";
     private boolean playing, listening;
     private String sourceName;
 
     private MusicBlocks(Context app) {
+        covers.allowCoreThreadTimeOut(true);
         manager = app.getSystemService(MediaSessionManager.class);
         player = StockPlayerHook.widgetPlayer(app);
     }
@@ -37,11 +49,23 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
         if (instance == null) instance = new MusicBlocks(context.getApplicationContext());
         View content;
         if (kind == Kind.cover) {
-            ImageView image = new ImageView(context);
+            ImageView image = new ImageView(context) {
+                @Override public void onVisibilityAggregated(boolean visible) {
+                    super.onVisibilityAggregated(visible);
+                    if (visible) instance.attach(this, kind);
+                    else instance.detach(this);
+                }
+            };
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             content = image;
         } else {
-            TextView label = new TextView(context);
+            TextView label = new TextView(context) {
+                @Override public void onVisibilityAggregated(boolean visible) {
+                    super.onVisibilityAggregated(visible);
+                    if (visible) instance.attach(this, kind);
+                    else instance.detach(this);
+                }
+            };
             WidgetGrid.styleText(label, "—");
             if (kind == Kind.track) {
                 label.setSingleLine(false);
@@ -54,9 +78,7 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
             cell.setOnClickListener(v -> instance.click(v, kind));
         content.setContentDescription(kind.title);
         content.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View view) {
-                instance.attach(view, kind);
-            }
+            @Override public void onViewAttachedToWindow(View view) {}
             @Override public void onViewDetachedFromWindow(View view) {
                 instance.detach(view);
             }
@@ -65,7 +87,9 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
     }
 
     private void attach(View view, Kind kind) {
-        cells.put(view, kind);
+        boolean firstOfKind = !cells.containsValue(kind);
+        if (cells.put(view, kind) != null) return;
+        render(view, kind);
         if (cells.size() == 1) {
             try {
                 manager.addOnActiveSessionsChangedListener(this, null);
@@ -75,18 +99,31 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
             } catch (SecurityException unavailable) {
                 StockPlayback.log("widget sessions unavailable");
             }
+        } else if (active != null && firstOfKind && (kind == Kind.cover || kind == Kind.track)) {
+            main.removeCallbacks(readMetadata);
+            main.post(readMetadata);
         }
-        render(view, kind);
     }
 
+    private final Runnable readMetadata = () -> {
+        if (active != null && (cells.containsValue(Kind.track) || cells.containsValue(Kind.cover)))
+            onMetadataChanged(active.getMetadata());
+    };
+
     private void detach(View view) {
-        cells.remove(view);
+        Kind kind = cells.remove(view);
+        if (kind == null) return;
+        if (kind == Kind.cover) {
+            ((ImageView)view).setImageDrawable(null);
+            if (!cells.containsValue(Kind.cover)) {
+                coverVersion++;
+                covers.getQueue().clear();
+            }
+        }
         if (!cells.isEmpty()) return;
+        main.removeCallbacks(readMetadata);
         if (listening) manager.removeOnActiveSessionsChangedListener(this);
         listening = false;
-        metadata = null;
-        sourceName = null;
-        playing = false;
         if (active != null) active.unregisterCallback(this);
         active = null;
     }
@@ -102,10 +139,15 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
             }
             if (selected == null || session.getPackageName().equals(preferred)) selected = session;
         }
+        if (active != null && selected != null && active.getSessionToken().equals(selected.getSessionToken()))
+            return;
         if (active != null) active.unregisterCallback(this);
+        coverVersion++;
         active = selected;
         if (active != null) active.registerCallback(this);
-        metadata = active == null ? null : active.getMetadata();
+        main.removeCallbacks(readMetadata);
+        if (active == null) onMetadataChanged(null);
+        else main.post(readMetadata);
         playing = active != null && StockPlayback.playing(active);
         String pkg = active == null ? preferred : active.getPackageName();
         sourceName = pkg == null ? "Выбрать" : appName(pkg);
@@ -123,14 +165,46 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
     }
 
     @Override public void onMetadataChanged(MediaMetadata data) {
-        metadata = data;
+        CharSequence title = data == null ? null : data.getDescription().getTitle();
+        CharSequence artist = data == null ? null : data.getText(MediaMetadata.METADATA_KEY_ARTIST);
+        if (artist == null && data != null) artist = data.getDescription().getSubtitle();
+        String next = title == null ? "—" : artist == null ? title.toString() : title + "\n" + artist;
+        if (!next.equals(track)) {
+            track = next;
+            WidgetCaches.images.remove(coverKey);
+            cells.forEach((view, kind) -> {
+                if (kind == Kind.track || kind == Kind.cover) render(view, kind);
+            });
+        }
+        int version = ++coverVersion;
+        Bitmap image = data == null ? null : data.getDescription().getIconBitmap();
+        if (image == null || image.isRecycled()) {
+            showCover(version, null);
+        } else if (cells.containsValue(Kind.cover)) {
+            covers.execute(() -> {
+                try {
+                    float scale = Math.min(1f, 256f / Math.max(image.getWidth(), image.getHeight()));
+                    Bitmap small = Bitmap.createScaledBitmap(image, Math.max(1, Math.round(image.getWidth() * scale)),
+                            Math.max(1, Math.round(image.getHeight() * scale)), true);
+                    main.post(() -> showCover(version, small));
+                } catch (RuntimeException unavailable) {
+                    main.post(() -> showCover(version, null));
+                }
+            });
+        }
+    }
+
+    private void showCover(int version, Bitmap cover) {
+        if (version != coverVersion) return;
+        if (cover == null) WidgetCaches.images.remove(coverKey);
+        else WidgetCaches.images.put(coverKey, cover);
         cells.forEach((view, kind) -> {
-            if (kind == Kind.track || kind == Kind.cover) render(view, kind);
+            if (kind == Kind.cover) render(view, kind);
         });
     }
 
     @Override public void onPlaybackStateChanged(PlaybackState state) {
-        boolean next = active != null && StockPlayback.playing(active);
+        boolean next = StockPlayback.playing(state);
         if (playing == next) return;
         playing = next;
         cells.forEach((view, kind) -> {
@@ -143,23 +217,16 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
     }
 
     private void render(View view, Kind kind) {
-        if (kind == Kind.cover || kind == Kind.track) {
-            MediaMetadata data = metadata;
-            if (kind == Kind.cover) {
-                ImageView image = (ImageView) view;
-                android.graphics.Bitmap icon = data == null ? null : data.getDescription().getIconBitmap();
-                if (icon != null) image.setImageBitmap(icon);
-                else image.setImageResource(android.R.drawable.ic_media_play);
-            } else {
-                CharSequence title = data == null ? null : data.getDescription().getTitle();
-                CharSequence artist = data == null ? null : data.getText(MediaMetadata.METADATA_KEY_ARTIST);
-                if (artist == null && data != null) artist = data.getDescription().getSubtitle();
-                ((TextView) view).setText(title == null ? "—" : artist == null ? title : title + "\n" + artist);
-            }
+        if (kind == Kind.cover) {
+            ImageView image = (ImageView) view;
+            Bitmap icon = WidgetCaches.images.get(coverKey);
+            if (icon != null) image.setImageBitmap(icon);
+            else image.setImageResource(android.R.drawable.ic_media_play);
             return;
         }
         TextView label = (TextView) view;
         switch (kind) {
+            case track: label.setText(track); break;
             case playPause: label.setText(playing ? "❚❚" : "▶"); break;
             case prevTrack: label.setText("Ⅰ◀"); break;
             case nextTrack: label.setText("▶Ⅰ"); break;

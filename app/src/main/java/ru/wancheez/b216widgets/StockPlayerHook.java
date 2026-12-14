@@ -38,7 +38,6 @@ final class StockPlayerHook {
         if (playback == null) playback = new StockPlayback(context);
         return playback;
     }
-    private List<String> installed;
 
     static void install(ClassLoader loader) {
         try {
@@ -75,11 +74,7 @@ final class StockPlayerHook {
     }
 
     private List<String> available() throws ReflectiveOperationException {
-        if (installed == null) {
-            installed = player().available();
-            StockPlayback.log("installed " + installed);
-        }
-        return installed;
+        return player().available();
     }
 
     private interface Callback {
@@ -273,7 +268,7 @@ final class StockPlayerHook {
 
     private static void applyAppIcon(ImageView image, String id)
             throws android.content.pm.PackageManager.NameNotFoundException {
-        image.setImageDrawable(image.getContext().getPackageManager().getApplicationIcon(id));
+        image.setImageDrawable(AppShortcuts.icon(image.getContext(), id, null));
     }
 
     private void sourceIcon() throws ReflectiveOperationException {

@@ -52,7 +52,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     // One sequential verifier per launcher. Never hash an APK on the scrolling thread.
     private static final java.util.concurrent.ExecutorService verifier =
             java.util.concurrent.Executors.newSingleThreadExecutor();
-    private static final java.util.Map<String, String> verified = new java.util.HashMap<>();
+    private final Object frameKey = new Object();
     private int generation;
     private Runnable unsubscribeCabin;
     private double cabin = Double.NaN;
@@ -63,6 +63,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
     NativeSurfaceCard(Context context, boolean preview, String block) {
         super(context);
+        WidgetCaches.install(context);
         this.preview = preview;
         this.block = block;
         target = block.equals("service") || block.equals("sensitivity") || block.equals("leavingLock")
@@ -205,6 +206,11 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
 
     private void hideCard() {
         if (preview || paused) return;
+        if (!block.isEmpty() && artwork.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            Bitmap last = ((android.graphics.drawable.BitmapDrawable) artwork.getDrawable()).getBitmap();
+            WidgetCaches.images.put(frameKey, last);
+            artwork.setImageDrawable(null);
+        }
         if (remote == null || block.isEmpty()) {
             stop();
             return;
@@ -219,6 +225,10 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         main.postDelayed(expire, WidgetGrid.RETAIN_MS);
     }
 
+    static void releaseHidden() {
+        while (!hidden.isEmpty()) hidden.getFirst().stop();
+    }
+
     private boolean canConnect() {
         return alive && visible && !preview && isShown() && surface.getHolder().getSurface().isValid()
                 && NativeSurfaceHost.dimensions(width, height);
@@ -226,6 +236,15 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
 
     private void startWhenMeasured() {
         if (!canConnect() || incompatible) return;
+        if (artwork.getDrawable() == null && !block.isEmpty()) {
+            Bitmap last = WidgetCaches.images.remove(frameKey);
+            if (last != null) {
+                artwork.setImageBitmap(last);
+                status.setVisibility(GONE);
+            } else {
+                status.setVisibility(VISIBLE);
+            }
+        }
         if (paused) {
             hidden.remove(this);
             main.removeCallbacks(expire);
@@ -244,10 +263,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                 String expected = target.equals(NativeControls.VEHICLE)
                         ? NativeControls.VEHICLE_SHA : NativeControls.CLIMATE_SHA;
                 ApplicationInfo app = getContext().getPackageManager().getApplicationInfo(target, 0);
-                java.io.File apk = new java.io.File(app.sourceDir);
-                String source = app.sourceDir + ":" + apk.length() + ":" + apk.lastModified();
-                boolean trusted = source.equals(verified.get(target)) || expected.equals(StockCardHook.sha256(app.sourceDir));
-                if (trusted) verified.put(target, source);
+                boolean trusted = expected.equals(StockCardHook.sha256(app.sourceDir));
                 main.post(() -> {
                     if (ticket != generation) return;
                     if (!trusted) {

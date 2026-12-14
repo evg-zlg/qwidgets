@@ -80,25 +80,42 @@ public final class WidgetActivity extends QWidgetsActivity {
         panel.setPadding(dp(20), dp(12), dp(20), dp(20));
         line(panel, title, 26, ink, true);
         if (field != null) panel.addView(field);
-        for (int i = 0; i < items.length; i++) {
-            int index = i;
-            TextView row = action(panel, items[i], false, v -> {
-                dialog.dismiss();
-                select.accept(index);
-            });
-            if (apps != null) {
-                android.graphics.drawable.Drawable icon = apps.get(i).icon;
-                if (icon != null) {
-                    icon.setBounds(0, 0, dp(44), dp(44));
-                    row.setCompoundDrawables(icon, null, null, null);
-                    row.setCompoundDrawablePadding(dp(18));
-                }
+        if (apps == null) {
+            for (int i = 0; i < items.length; i++) {
+                int index = i;
+                action(panel, items[i], false, v -> {
+                    dialog.dismiss();
+                    select.accept(index);
+                });
             }
+            action(panel, "Отмена", true, v -> dialog.dismiss());
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(panel);
+            dialog.setContentView(scroll);
+        } else {
+            ListView list = new ListView(this);
+            list.setAdapter(new BaseAdapter() {
+                @Override public int getCount() { return apps.size(); }
+                @Override public AppShortcuts getItem(int position) { return apps.get(position); }
+                @Override public long getItemId(int position) { return position; }
+                @Override public View getView(int position, View recycled, ViewGroup parent) {
+                    TextView row = recycled == null ? button("", false, () -> {}) : (TextView) recycled;
+                    row.setClickable(false);
+                    row.setFocusable(false);
+                    row.setText(items[position]);
+                    row.setCompoundDrawablePadding(dp(18));
+                    getItem(position).bindIcon(row);
+                    return row;
+                }
+            });
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                dialog.dismiss();
+                select.accept(position);
+            });
+            panel.addView(list, new LinearLayout.LayoutParams(-1, dp(420)));
+            action(panel, "Отмена", true, v -> dialog.dismiss());
+            dialog.setContentView(panel);
         }
-        action(panel, "Отмена", true, v -> dialog.dismiss());
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(panel);
-        dialog.setContentView(scroll);
         dialog.show();
         dialog.getWindow().setLayout(Math.min(dp(560), getResources().getDisplayMetrics().widthPixels), -2);
     }

@@ -38,12 +38,14 @@ final class WeatherForecast {
 
     static final class Period {
         final String time;
+        final LocalDateTime start;
         final double low, high;
         final int code;
         final boolean day;
 
         Period(String time, double low, double high, int code, boolean day) {
             this.time = time;
+            start = time.contains("T") ? LocalDateTime.parse(time) : LocalDate.parse(time).atStartOfDay();
             this.low = low;
             this.high = high;
             this.code = code;
@@ -77,14 +79,12 @@ final class WeatherForecast {
         }
         for (int i = 0; i < hourTimes.length(); i++) {
             String time = hourTimes.getString(i);
-            LocalDateTime.parse(time);
             double value = temperature(hourly.getJSONArray("temperature_2m").get(i));
             hours.add(new Period(time, value, value, hourly.getJSONArray("weather_code").getInt(i),
                     hourly.getJSONArray("is_day").getInt(i) == 1));
         }
         for (int i = 0; i < dayTimes.length(); i++) {
             String time = dayTimes.getString(i);
-            LocalDate.parse(time);
             days.add(new Period(time, temperature(daily.getJSONArray("temperature_2m_min").get(i)),
                     temperature(daily.getJSONArray("temperature_2m_max").get(i)),
                     daily.getJSONArray("weather_code").getInt(i), true));

@@ -1,9 +1,7 @@
 package ru.wancheez.b216widgets;
 
-import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.View;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -24,7 +22,6 @@ final class StockWeatherHook {
     private final Method binding, weatherView, noData, noLocation, setCurrent, show, manager, permission;
     private final Constructor<?> constructor;
     private Object rendering;
-    private long retryAfter;
 
     static void install(ClassLoader loader) {
         try {
@@ -88,7 +85,10 @@ final class StockWeatherHook {
 
     private void cancel(Object card) {
         Session previous = sessions.remove(card);
-        if (previous != null) main.removeCallbacks(previous);
+        if (previous != null) {
+            main.removeCallbacks(previous);
+            WeatherFeed.unsubscribe(previous);
+        }
     }
 
     private boolean allowed() throws ReflectiveOperationException {
@@ -117,11 +117,9 @@ final class StockWeatherHook {
         });
     }
 
-    // One scheduled update per attached card. Only load() runs off the main thread.
-    private final class Session implements Runnable {
+    private final class Session implements Runnable, WeatherFeed.Listener {
         final Object card, bound;
         final View view;
-        boolean loading;
         long displayed;
 
         Session(Object card, Object bound, View view) {
@@ -146,69 +144,30 @@ final class StockWeatherHook {
 
         @Override public void run() {
             try {
-                if (!active() || loading) return;
+                if (!active()) return;
                 main.removeCallbacks(this);
-                Context app = view.getContext().getApplicationContext();
-                loading = true;
-                WeatherForecast.NETWORK.execute(() -> load(app));
+                WeatherFeed.subscribe(view.getContext(), this);
             } catch (Exception | LinkageError failure) {
-                loading = false;
                 retry(failure);
             }
         }
 
-        private void load(Context app) {
-            WeatherForecast cached = null;
-            boolean missingLocation = false;
-            long wait = 0;
-            try {
-                cached = WeatherForecast.cached(app);
-                long now = System.currentTimeMillis();
-                if (cached == null || !cached.usable(now, WeatherForecast.FRESH_MINUTES)) {
-                    wait = retryAfter - SystemClock.elapsedRealtime();
-                    if (wait <= 0) {
-                        if (cached != null && cached.usable(now, 120)) {
-                            WeatherForecast preview = cached;
-                            main.post(() -> display(preview, false, false, 0));
-                        }
-                        if (!allowed()) {
-                            main.post(() -> display(null, true, true, 0));
-                            return;
-                        }
-                        cached = WeatherForecast.latest(app, cached);
-                        retryAfter = 0;
-                    }
-                }
-            } catch (Exception | LinkageError failure) {
-                missingLocation = failure instanceof WeatherForecast.NoLocation;
-                wait = StockWeatherData.RETRY_MS;
-                // Location can become available immediately after startup.
-                if (!missingLocation) retryAfter = SystemClock.elapsedRealtime() + wait;
-                log("refresh failed " + failure.getClass().getSimpleName());
-            }
-            WeatherForecast result = cached;
-            boolean location = missingLocation;
-            long delay = wait;
-            main.post(() -> display(result, true, location, delay));
-        }
-
-        private void display(WeatherForecast forecast, boolean done, boolean location, long delay) {
-            if (done) loading = false;
+        @Override public void display(WeatherForecast forecast, boolean location) {
             try {
                 if (!active()) return;
                 long now = System.currentTimeMillis();
+                if (forecast != null && displayed == forecast.updated && forecast.usable(now, 120)) return;
                 Object[] args = StockWeatherData.arguments(forecast, now);
                 if (args == null) {
-                    if (done) empty(location);
+                    empty(location);
                 } else if (displayed != forecast.updated) {
                     rendering = constructor.newInstance(args);
                     show.invoke(card, rendering);
                     displayed = forecast.updated;
                     log("Open-Meteo displayed");
                 }
-                if (done) main.postDelayed(this, delay > 0 ? delay : StockWeatherData.nextRefresh(forecast, now));
             } catch (Exception | LinkageError failure) {
-                if (done) retry(failure);
+                retry(failure);
             } finally {
                 rendering = null;
             }
@@ -225,6 +184,7 @@ final class StockWeatherHook {
         private void retry(Throwable failure) {
             log("update failed " + failure.getClass().getSimpleName());
             if (sessions.get(card) == this) {
+                WeatherFeed.unsubscribe(this);
                 main.removeCallbacks(this);
                 main.postDelayed(this, StockWeatherData.RETRY_MS);
             }

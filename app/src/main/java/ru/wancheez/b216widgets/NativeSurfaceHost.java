@@ -97,6 +97,8 @@ final class NativeSurfaceHost {
         NativeControls controls;
         Bitmap renderBuffer, lastFrame;
         final Runnable drawFrame = this::drawArtwork;
+        private final android.view.ViewTreeObserver.OnDrawListener onDraw = () -> requestFrame(false);
+        private long scheduledAt, lastDraw, animateUntil;
         boolean closed, paused;
         Session(Context context, IBinder hostToken, IBinder callback, int width, int height, String block) throws Exception {
             this.context = context; this.callback = callback;
@@ -115,6 +117,7 @@ final class NativeSurfaceHost {
                 });
                 content.addView(controls.root, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 host.setView(content, width, height);
+                controls.root.getViewTreeObserver().addOnDrawListener(onDraw);
             } catch (Throwable failure) { close(); throw failure; }
         }
         void send() throws RemoteException {
@@ -126,8 +129,7 @@ final class NativeSurfaceHost {
                 data.writeTypedObject(surface, 0);
                 callback.transact(READY, data, null, IBinder.FLAG_ONEWAY);
                 log("surface attached " + context.getPackageName());
-                MAIN.removeCallbacks(drawFrame);
-                MAIN.post(drawFrame);
+                requestFrame(true);
             } finally { data.recycle(); surface.release(); }
         }
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
@@ -137,9 +139,12 @@ final class NativeSurfaceHost {
             if (code == PAUSE || code == RESUME) {
                 MAIN.post(() -> {
                     if (closed) return;
-                    paused = code == PAUSE;
+                    boolean hide = code == PAUSE;
+                    if (paused == hide) return;
+                    paused = hide;
+                    controls.setPaused(hide);
                     stopArtwork();
-                    if (!paused) MAIN.post(drawFrame);
+                    if (!paused) requestFrame(true);
                 });
                 return true;
             }
@@ -169,7 +174,24 @@ final class NativeSurfaceHost {
             }
             return false;
         }
+        // Observe native invalidations. Keep one pending frame, including a watchdog
+        // for stock controls that update state without invalidating the hierarchy.
+        private void requestFrame(boolean immediate) {
+            if (closed || paused) return;
+            long now = SystemClock.uptimeMillis();
+            scheduleFrame(immediate ? now : Math.max(now, lastDraw + (now < animateUntil ? 50 : 100)));
+        }
+
+        private void scheduleFrame(long at) {
+            if (scheduledAt != 0 && scheduledAt <= at) return;
+            MAIN.removeCallbacks(drawFrame);
+            scheduledAt = at;
+            MAIN.postAtTime(drawFrame, at);
+        }
+
         private void drawArtwork() {
+            scheduledAt = 0;
+            lastDraw = SystemClock.uptimeMillis();
             if (closed || paused || controls == null) return;
             int width = controls.root.getWidth(), height = controls.root.getHeight();
             try {
@@ -193,7 +215,8 @@ final class NativeSurfaceHost {
                         }
                     }
                 }
-                MAIN.postDelayed(drawFrame, 200);
+                long now = SystemClock.uptimeMillis();
+                scheduleFrame(now + (now < animateUntil ? 50 : 2000));
             } catch (RemoteException failure) {
                 close();
             } catch (RuntimeException failure) {
@@ -203,11 +226,12 @@ final class NativeSurfaceHost {
         }
         private void stopArtwork() {
             MAIN.removeCallbacks(drawFrame);
+            scheduledAt = animateUntil = 0;
             renderBuffer = null;
             lastFrame = null;
         }
         private void tap(float x, float y) {
-            if (closed || controls == null || !(x >= 0 && y >= 0
+            if (closed || paused || controls == null || !(x >= 0 && y >= 0
                     && x < controls.root.getWidth() && y < controls.root.getHeight())) return;
             long now = SystemClock.uptimeMillis();
             MotionEvent event = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
@@ -215,8 +239,8 @@ final class NativeSurfaceHost {
                 if (controls.root.dispatchTouchEvent(event)) {
                     event.setAction(MotionEvent.ACTION_UP);
                     controls.root.dispatchTouchEvent(event);
-                    MAIN.removeCallbacks(drawFrame);
-                    MAIN.post(drawFrame);
+                    animateUntil = now + 400;
+                    requestFrame(true);
                 }
             } finally {
                 event.recycle();
@@ -226,6 +250,8 @@ final class NativeSurfaceHost {
         void close() {
             if (closed) return; closed = true;
             stopArtwork();
+            if (controls != null && controls.root.getViewTreeObserver().isAlive())
+                controls.root.getViewTreeObserver().removeOnDrawListener(onDraw);
             SESSIONS.remove(callback, this); callback.unlinkToDeath(this, 0);
             try { if (host != null) host.release(); } catch (Throwable f) { log("surface cleanup: " + f); }
             if (controls != null) controls.close();

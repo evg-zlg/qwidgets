@@ -24,6 +24,9 @@ final class VehicleFeed {
 
     static Runnable subscribe(Context context, Signal signal, DoubleConsumer consumer) {
         if (instance == null) instance = new VehicleFeed(context.getApplicationContext());
+        // A brief detach can expire a value without changing the transport mask.
+        if ((instance.active & ~instance.cache.mask() & signal.bit) != 0 && instance.cache.expired(signal))
+            instance.refreshMask |= signal.bit;
         return instance.cache.subscribe(signal, consumer);
     }
 
@@ -34,7 +37,7 @@ final class VehicleFeed {
     private final Runnable sync = this::sync;
     private final Runnable renew = this::renew;
     private Receiver current;
-    private int active;
+    private int active, refreshMask;
 
     private VehicleFeed(Context app) { this.app = app; }
 
@@ -45,10 +48,16 @@ final class VehicleFeed {
 
     private void sync() {
         int mask = cache.mask();
-        if (active == mask) return;
+        boolean refresh = (refreshMask & mask) != 0;
+        refreshMask = 0;
+        if (active == mask && !refresh) return;
         main.removeCallbacks(renew);
         Receiver previous = current;
         if (previous != null) main.removeCallbacks(previous.timeout);
+        if (active == mask) {
+            renew();
+            return;
+        }
         active = mask;
         current = mask == 0 ? null : new Receiver();
         if (mask == 0) send(previous, 0);

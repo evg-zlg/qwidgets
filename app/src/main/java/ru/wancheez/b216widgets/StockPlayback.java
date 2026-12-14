@@ -12,7 +12,6 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.widget.Toast;
 import de.robv.android.xposed.XposedBridge;
-import java.util.ArrayList;
 import java.util.List;
 
 final class StockPlayback {
@@ -44,11 +43,7 @@ final class StockPlayback {
     }
 
     List<String> available() {
-        List<String> result = new ArrayList<>();
-        for (String pkg : MediaPackages.PLAYERS) {
-            if (app.getPackageManager().getLaunchIntentForPackage(pkg) != null) result.add(pkg);
-        }
-        return result;
+        return AppShortcuts.players(app);
     }
 
     void installStartup(MusicStartup.SourceCheck source) {
@@ -123,7 +118,10 @@ final class StockPlayback {
     }
 
     static boolean playing(MediaController session) {
-        PlaybackState state = session.getPlaybackState();
+        return playing(session.getPlaybackState());
+    }
+
+    static boolean playing(PlaybackState state) {
         return state != null && (state.getState() == PlaybackState.STATE_PLAYING
                 || state.getState() == PlaybackState.STATE_BUFFERING
                 || state.getState() == PlaybackState.STATE_CONNECTING);

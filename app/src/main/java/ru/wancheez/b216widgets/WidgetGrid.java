@@ -13,7 +13,6 @@ final class WidgetGrid extends GridLayout {
     private final String id;
     private final boolean preview;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable syncSkin = () -> applySkin(null);
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private static final java.util.concurrent.ExecutorService reader =
             java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -21,6 +20,17 @@ final class WidgetGrid extends GridLayout {
     private static volatile Map<String, WidgetSpec> catalog = Collections.emptyMap();
     private static ContentObserver observer;
     private WidgetSpec rendered;
+    private CardSkin applied;
+    private static boolean checkedStartup;
+    private static Object pendingSkinManager;
+    private static final Runnable refreshSkin = () -> {
+        Object manager = pendingSkinManager;
+        pendingSkinManager = null;
+        CardSkin.clearCache();
+        for (WidgetGrid grid : new ArrayList<>(attached)) {
+            if (grid.isShown()) grid.applySkin(manager);
+        }
+    };
 
     // Seed from the launcher's existing catalog load. Scrolling never queries the provider.
     static synchronized Map<String, WidgetSpec> read(Context context) {
@@ -45,16 +55,13 @@ final class WidgetGrid extends GridLayout {
     }
 
     static void skinChanged() {
-        ui.post(() -> {
-            for (WidgetGrid grid : attached) {
-                grid.main.removeCallbacks(grid.syncSkin);
-                grid.main.postDelayed(grid.syncSkin, 180);
-            }
-        });
+        ui.removeCallbacks(refreshSkin);
+        ui.postDelayed(refreshSkin, 180);
     }
 
     WidgetGrid(Context context, String id, boolean preview) {
         super(context);
+        WidgetCaches.install(context);
         this.id = id;
         this.preview = preview;
         int radius = CardFrame.radius(context);
@@ -90,17 +97,16 @@ final class WidgetGrid extends GridLayout {
             main.post(() -> theme(manager));
             return;
         }
-        applySkin(manager);
-        main.removeCallbacks(syncSkin);
-        if (isAttachedToWindow()) main.postDelayed(syncSkin, 400);
+        if (manager != null) pendingSkinManager = manager;
+        if (isShown()) applySkin(manager);
+        skinChanged();
     }
 
     private void applySkin(Object manager) {
-        ClimateTheme mode = ClimateTheme.read(getContext().getClassLoader(), manager,
-                getResources().getConfiguration().uiMode);
-        // Two different launcher skins can have the same NightMode.
-        CardSkin colors = CardSkin.read(getContext(), manager, mode);
-        setBackground(colors.background);
+        CardSkin colors = CardSkin.read(getContext(), manager);
+        if (colors.matches(applied)) return;
+        applied = colors;
+        setBackground(colors.background(getContext()));
         for (int i = 8; i < getChildCount(); i++) {
             LinearLayout cell = (LinearLayout)getChildAt(i);
             cell.setBackground(CardFrame.background(getContext(), colors.button, colors.outline));
@@ -127,7 +133,8 @@ final class WidgetGrid extends GridLayout {
 
     private void reload() {
         WidgetSpec card = catalog.get(id);
-        if (rendered == card) return;
+        if (rendered == card || (card != null && card.sameLayout(rendered))) return;
+        applied = null;
         rendered = card;
         removeAllViews();
         setup(this);
@@ -165,7 +172,6 @@ final class WidgetGrid extends GridLayout {
     private static final class ReadingLabel extends TextView {
         private final VehicleReadings.Signal signal;
         private Runnable unsubscribe;
-        private final Runnable expire = this::stop;
         private final Runnable clearReading = () -> {
             charge = Double.NaN;
             setText("—");
@@ -198,10 +204,9 @@ final class WidgetGrid extends GridLayout {
         @Override public void onVisibilityAggregated(boolean visible) {
             super.onVisibilityAggregated(visible);
             if (!visible) {
-                scheduleStop();
+                stop();
                 return;
             }
-            ui.removeCallbacks(expire);
             if (unsubscribe == null) {
                 unsubscribe = VehicleFeed.subscribe(getContext(), signal, value -> {
                     // The initial synchronous snapshot can be expired. Keep the last
@@ -218,10 +223,6 @@ final class WidgetGrid extends GridLayout {
             }
         }
 
-        private void scheduleStop() {
-            if (unsubscribe != null && !ui.hasCallbacks(expire)) ui.postDelayed(expire, RETAIN_MS);
-        }
-
         private void stop() {
             ui.removeCallbacks(clearReading);
             if (unsubscribe == null) return;
@@ -230,7 +231,7 @@ final class WidgetGrid extends GridLayout {
         }
 
         @Override protected void onDetachedFromWindow() {
-            scheduleStop();
+            stop();
             super.onDetachedFromWindow();
         }
     }
@@ -242,10 +243,11 @@ final class WidgetGrid extends GridLayout {
 
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        main.removeCallbacks(syncSkin);
-        if (visible) {
-            // The skin service may still be starting when the deck becomes visible.
-            main.postDelayed(syncSkin, 300);
+        if (!visible) return;
+        applySkin(null);
+        if (!checkedStartup) {
+            checkedStartup = true;
+            if (!ui.hasCallbacks(refreshSkin)) ui.postDelayed(refreshSkin, 400);
         }
     }
 
@@ -253,6 +255,7 @@ final class WidgetGrid extends GridLayout {
         super.onAttachedToWindow();
         attached.add(this);
         reload();
+        applySkin(null);
     }
 
     @Override protected void onDetachedFromWindow() {

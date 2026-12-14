@@ -95,13 +95,17 @@ final class VehicleReadings {
 
     int mask() { return mask; }
 
+    boolean expired(Signal signal) {
+        return clock.getAsLong() - entries.get(signal).at >= signal.pollMs;
+    }
+
     Runnable subscribe(Signal signal, DoubleConsumer listener) {
         Entry entry = entries.get(signal);
         // Each subscription owns its removal even when a caller reuses the same callback.
         DoubleConsumer token = listener::accept;
         entry.listeners.add(token);
         if (entry.listeners.size() == 1) {
-            if (clock.getAsLong() - entry.at >= signal.pollMs) entry.value = Double.NaN;
+            if (expired(signal)) entry.value = Double.NaN;
             mask |= signal.bit;
             changed.run();
         }

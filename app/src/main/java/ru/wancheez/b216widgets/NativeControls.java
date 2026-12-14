@@ -57,7 +57,18 @@ final class NativeControls implements AutoCloseable {
     private StockSubview primary;
     private VehicleSwitchController switchController;
     private VehicleSwitchView switchView;
-    private boolean closed;
+    private boolean closed, paused;
+    private Runnable refreshDials;
+
+    void setPaused(boolean paused) {
+        this.paused = paused;
+        root.setVisibility(paused ? View.INVISIBLE : View.VISIBLE);
+        if (switchController != null) switchController.setPaused(paused);
+        if (refreshDials != null) {
+            main.removeCallbacks(refreshDials);
+            if (!paused) main.post(refreshDials);
+        }
+    }
     private LinearLayout wiperDials;
 
     private final String block;
@@ -247,10 +258,11 @@ final class NativeControls implements AutoCloseable {
                 return false;
             }, i));
         }
-        Runnable redraw = new Runnable() {
+        refreshDials = new Runnable() {
             private int previousSelection = Integer.MIN_VALUE;
             @Override public void run() {
-                if (closed) return;
+                if (closed || paused) return;
+                main.removeCallbacks(this);
                 int selected = ((Number) XposedHelpers.callMethod(control, "getSelectedItem")).intValue();
                 boolean enabled = !XposedHelpers.getBooleanField(nav, "isUnable");
                 VehicleCardViews.updateDials(dials, enabled, selected);
@@ -258,10 +270,14 @@ final class NativeControls implements AutoCloseable {
                     NativeSurfaceHost.log("wipers: native selected index=" + selected);
                     previousSelection = selected;
                 }
-                main.postDelayed(this, 200);
+                main.postDelayed(this, 1500);
             }
         };
-        main.post(redraw);
+        nav.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (!closed && !paused) refreshDials.run();
+            return true;
+        });
+        main.post(refreshDials);
 
         NativeSurfaceHost.log("wipers: native RainWipersSubView, five original tabs created");
     }

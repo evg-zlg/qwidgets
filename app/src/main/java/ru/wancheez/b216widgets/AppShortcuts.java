@@ -24,13 +24,80 @@ final class AppShortcuts {
     static final Executor loader = Executors.newSingleThreadExecutor();
     final ComponentName component;
     final String label;
-    final Drawable icon;
+    private static volatile List<AppShortcuts> catalog;
+    private static volatile List<String> players;
+    private static volatile int revision;
+    private static final android.util.LruCache<String, Drawable.ConstantState> icons =
+            new android.util.LruCache<>(48);
+
+    static synchronized void invalidate() {
+        revision++;
+        catalog = null;
+        players = null;
+        icons.evictAll();
+    }
+
+    static List<String> players(Context context) {
+        WidgetCaches.install(context);
+        int start = revision;
+        List<String> cached = players;
+        if (cached != null) return cached;
+        List<String> result = new ArrayList<>();
+        for (String pkg : MediaPackages.PLAYERS) {
+            if (context.getPackageManager().getLaunchIntentForPackage(pkg) != null) result.add(pkg);
+        }
+        List<String> snapshot = List.copyOf(result);
+        synchronized (AppShortcuts.class) {
+            if (revision == start) players = snapshot;
+        }
+        return snapshot;
+    }
+
+    static Drawable icon(Context context, String pkg, ComponentName component)
+            throws PackageManager.NameNotFoundException {
+        int start = revision;
+        String key = component == null ? pkg : component.flattenToString();
+        Drawable.ConstantState cached = icons.get(key);
+        if (cached != null) return cached.newDrawable(context.getResources()).mutate();
+        PackageManager pm = context.getPackageManager();
+        Drawable result;
+        if (component == null) result = pm.getApplicationIcon(pkg);
+        else {
+            ResolveInfo info = resolve(context, component);
+            if (info == null) return null;
+            result = info.loadIcon(pm);
+        }
+        synchronized (AppShortcuts.class) {
+            if (revision == start && result != null && result.getConstantState() != null)
+                icons.put(key, result.getConstantState());
+        }
+        return result;
+    }
+
+    void bindIcon(android.widget.TextView row) {
+        row.setTag(component);
+        row.setCompoundDrawables(null, null, null, null);
+        Context app = row.getContext().getApplicationContext();
+        loader.execute(() -> {
+            try {
+                Drawable image = icon(app, component.getPackageName(), component);
+                if (image == null) return;
+                row.post(() -> {
+                    if (!component.equals(row.getTag())) return;
+                    int side = CardFrame.dp(app, 44);
+                    image.setBounds(0, 0, side, side);
+                    row.setCompoundDrawables(image, null, null, null);
+                });
+            } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+                // App removed while the chooser was open.
+            }
+        });
+    }
 
     private AppShortcuts(PackageManager pm, ResolveInfo info) {
         ActivityInfo activity = info.activityInfo;
         component = new ComponentName(activity.packageName, activity.name);
         label = info.loadLabel(pm).toString().trim();
-        icon = info.loadIcon(pm);
     }
 
     private static Intent launcher() {
@@ -38,6 +105,10 @@ final class AppShortcuts {
     }
 
     static List<AppShortcuts> installed(Context app) {
+        WidgetCaches.install(app);
+        int start = revision;
+        List<AppShortcuts> cached = catalog;
+        if (cached != null) return cached;
         PackageManager pm = app.getPackageManager();
         List<AppShortcuts> result = new ArrayList<>();
         Set<ComponentName> seen = new HashSet<>();
@@ -48,7 +119,11 @@ final class AppShortcuts {
         }
         Collator order = Collator.getInstance();
         result.sort((a, b) -> order.compare(a.label, b.label));
-        return result;
+        List<AppShortcuts> snapshot = List.copyOf(result);
+        synchronized (AppShortcuts.class) {
+            if (revision == start) catalog = snapshot;
+        }
+        return snapshot;
     }
 
     // Only allow current launcher entries, even if a saved component has changed after an update.
@@ -75,9 +150,8 @@ final class AppShortcuts {
         loader.execute(() -> {
             Drawable icon = null;
             try {
-                ResolveInfo info = resolve(context, target);
-                if (info != null) icon = info.loadIcon(context.getPackageManager());
-            } catch (RuntimeException unavailable) {
+                if (target != null) icon = icon(context, target.getPackageName(), target);
+            } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
                 NativeSurfaceHost.log("shortcut icon unavailable");
             }
             Drawable loaded = icon;

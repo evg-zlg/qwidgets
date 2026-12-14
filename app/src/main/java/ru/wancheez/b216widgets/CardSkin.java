@@ -11,12 +11,19 @@ import android.graphics.drawable.DrawableWrapper;
 
 /** Use the weather card's skin-aware base layer without the weather artwork. */
 final class CardSkin {
-    final Drawable background;
+    private static CardSkin cached;
+    private static int uiMode;
+    private final Drawable panel;
+    private final Drawable.ConstantState state;
+    private final int generation;
     final ClimateTheme mode;
     final int text, button, outline;
 
     private CardSkin(Drawable background, ClimateTheme mode) {
-        this.background = background;
+        panel = background;
+        state = panel.getConstantState();
+        Bitmap bitmap = bitmap();
+        generation = bitmap == null ? 0 : bitmap.getGenerationId();
         this.mode = mode;
         text = mode.text;
         // A light overlay keeps the launcher's artwork visible through the grid.
@@ -24,7 +31,26 @@ final class CardSkin {
         outline = mode == ClimateTheme.DAY ? 0x26395068 : 0x30c8d9e9;
     }
 
-    static CardSkin read(Context context, Object manager, ClimateTheme mode) {
+    private Bitmap bitmap() {
+        return panel instanceof BitmapDrawable ? ((BitmapDrawable) panel).getBitmap() : null;
+    }
+
+    boolean matches(CardSkin previous) {
+        return this == previous || (previous != null && previous.mode == mode
+                && bitmap() != null && bitmap() == previous.bitmap() && generation == previous.generation);
+    }
+
+    static void clearCache() { cached = null; }
+
+    Drawable background(Context context) {
+        return fitPanel(state == null ? panel : state.newDrawable(context.getResources()).mutate());
+    }
+
+    static CardSkin read(Context context, Object manager) {
+        int config = context.getResources().getConfiguration().uiMode;
+        if (cached != null && config == uiMode) return cached;
+        uiMode = config;
+        ClimateTheme mode = ClimateTheme.read(context.getClassLoader(), manager, config);
         try {
             Class<?> type = context.getClassLoader().loadClass("com.openos.skin.WTSkinManager");
             if (manager == null) manager = type.getMethod("get").invoke(null);
@@ -34,14 +60,15 @@ final class CardSkin {
             Drawable panel = (Drawable) type.getMethod("getDrawable", int.class).invoke(manager, id);
             if (panel != null) {
                 mode = panelMode(panel, mode);
-                Drawable.ConstantState state = panel.getConstantState();
-                if (state != null) panel = state.newDrawable(res);
-                return new CardSkin(fitPanel(panel.mutate()), mode);
+                CardSkin result = new CardSkin(panel, mode);
+                if (result.state != null) cached = result;
+                return result;
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             NativeSurfaceHost.log("card skin unavailable: " + unavailable.getClass().getSimpleName());
         }
-        return new CardSkin(CardFrame.background(context, mode.panel, mode.border), mode);
+        cached = new CardSkin(CardFrame.background(context, mode.panel, mode.border), mode);
+        return cached;
     }
 
     private static Drawable fitPanel(Drawable panel) {
