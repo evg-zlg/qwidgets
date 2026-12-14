@@ -12,7 +12,7 @@ final class WidgetGrid extends GridLayout {
     private final String id;
     private final boolean preview;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private ClimateTheme colors;
+    private final Runnable syncSkin = () -> theme(null);
     private final ContentObserver observer = new ContentObserver(main) {
         @Override public void onChange(boolean self) { reload(); }
     };
@@ -28,8 +28,6 @@ final class WidgetGrid extends GridLayout {
         super(context);
         this.id = id;
         this.preview = preview;
-        setup(this);
-        theme(null);
         reload();
     }
 
@@ -52,15 +50,22 @@ final class WidgetGrid extends GridLayout {
     }
 
     void theme(Object manager) {
-        colors = ClimateTheme.read(getContext().getClassLoader(), manager, getResources().getConfiguration().uiMode);
-        setBackground(CardFrame.background(getContext(), colors.panel, colors.border));
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(() -> theme(manager));
+            return;
+        }
+        ClimateTheme mode = ClimateTheme.read(getContext().getClassLoader(), manager,
+                getResources().getConfiguration().uiMode);
+        // Two different launcher skins can have the same NightMode.
+        CardSkin colors = CardSkin.read(getContext(), manager, mode);
+        setBackground(colors.background);
         for (int i = 8; i < getChildCount(); i++) {
             LinearLayout cell = (LinearLayout)getChildAt(i);
             cell.setBackground(CardFrame.background(getContext(), colors.button, colors.outline));
             for (int j = 0; j < cell.getChildCount(); j++) {
                 View v = cell.getChildAt(j);
                 if (v instanceof TextView) ((TextView)v).setTextColor(colors.text);
-                if (v instanceof NativeSurfaceCard) ((NativeSurfaceCard)v).updateTheme(manager);
+                if (v instanceof NativeSurfaceCard) ((NativeSurfaceCard)v).applyColors(mode);
             }
         }
     }
@@ -108,6 +113,21 @@ final class WidgetGrid extends GridLayout {
                 cell.addView(text(b.label), new LinearLayout.LayoutParams(-1, CardFrame.dp(getContext(), 30)));
         }
         theme(null);
+    }
+
+    @Override protected void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        theme(null);
+    }
+
+    @Override public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        main.removeCallbacks(syncSkin);
+        if (visible) {
+            theme(null);
+            // The skin service may still be starting when the deck becomes visible.
+            main.postDelayed(syncSkin, 750);
+        }
     }
 
     @Override protected void onAttachedToWindow() {

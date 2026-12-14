@@ -34,6 +34,7 @@ final class NativeControls implements AutoCloseable {
 
     void applyTheme(boolean night) {
         int color = (night ? ClimateTheme.NIGHT : ClimateTheme.DAY).text;
+        if (serviceSwitch != null) serviceSwitch.applyTheme(night ? ClimateTheme.NIGHT : ClimateTheme.DAY);
         if (wiperDials != null) {
             for (int i = 0; i < wiperDials.getChildCount(); i++) {
                 FrameLayout hit = (FrameLayout) wiperDials.getChildAt(i);
@@ -55,6 +56,7 @@ final class NativeControls implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private StockSubview primary, maintenance;
     private WiperMaintenanceController wiperMaintenance;
+    private WiperMaintenanceView serviceSwitch;
     private boolean closed;
     private LinearLayout wiperDials;
 
@@ -221,17 +223,17 @@ final class NativeControls implements AutoCloseable {
         NativeSurfaceHost.log("wipers: native RainWipersSubView, five original tabs created");
     }
     private void wiperMaintenance() {
-        WiperMaintenanceView footer = VehicleCardViews.wiperMaintenance(root);
+        serviceSwitch = VehicleCardViews.wiperMaintenance(root);
         try {
             String security = "com.wt.vehiclecenter.vehiclesetting.security.";
             Object binding = binding("com.wt.vehiclecenter.vehiclesetting.databinding.ViewholderTitleContentLayoutBinding");
             Object view = XposedHelpers.newInstance(loader.loadClass(security + "views.SecurityOtherView"), binding);
             Object model = loader.loadClass(security + "viewmodels.SecurityViewModel").getConstructor().newInstance();
             View source = (View) XposedHelpers.callMethod(binding, "getRoot");
-            footer.addStockView(source);
+            serviceSwitch.addStockView(source);
             maintenance = new StockSubview(view);
             maintenance.start(model, "Q05WiperMaintenance", "Q05WipersCard");
-            wiperMaintenance = new WiperMaintenanceController(footer, view, model);
+            wiperMaintenance = new WiperMaintenanceController(serviceSwitch, view, model);
         } catch (Throwable failure) {
             if (maintenance != null) maintenance.close();
             maintenance = null;

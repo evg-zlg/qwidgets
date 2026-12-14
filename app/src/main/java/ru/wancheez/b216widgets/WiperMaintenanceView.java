@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 final class WiperMaintenanceView extends FrameLayout {
     private static final String LABEL = "Обслуживание щёток";
     private final Track track;
+    private ClimateTheme theme = ClimateTheme.NIGHT;
 
     WiperMaintenanceView(Context context) {
         super(context);
@@ -25,10 +26,12 @@ final class WiperMaintenanceView extends FrameLayout {
         track = new Track(context);
         row.addView(track, new LinearLayout.LayoutParams(0, dp(58), 1));
 
-        View divider = new View(context);
-        divider.setBackgroundColor(0xff44576e);
-        addView(divider, new LayoutParams(-1, dp(1), Gravity.TOP));
         update(null, false);
+    }
+
+    void applyTheme(ClimateTheme colors) {
+        theme = colors;
+        track.invalidate();
     }
 
     void addStockView(View source) {
@@ -84,14 +87,16 @@ final class WiperMaintenanceView extends FrameLayout {
             float radius = Math.min(center - dp(5), width * .22f);
             if (radius <= 0) return;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(on ? 0xff433317 : 0xff1b2637);
+            boolean day = theme == ClimateTheme.DAY;
+            int accent = day ? 0xff994800 : 0xffffbc3d;
+            paint.setColor(on ? (day ? 0xffffebce : 0xff433317) : theme.panel);
             canvas.drawRoundRect(1, 1, width - 1, height - 1, center, center, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1));
-            paint.setColor(on ? 0xffa67723 : 0xff53657b);
+            paint.setColor(on ? accent : theme.outline);
             canvas.drawRoundRect(1, 1, width - 1, height - 1, center, center, paint);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isEnabled() ? 0xfff1f4fa : 0xffb8c1cf);
+            paint.setColor(isEnabled() ? theme.text : theme.status);
             paint.setTextAlign(Paint.Align.CENTER);
             float offset = confirmed == null ? 0 : radius + dp(5);
             paint.setTextSize(dp(22));
@@ -104,14 +109,14 @@ final class WiperMaintenanceView extends FrameLayout {
             if (confirmed == null) return;
 
             float x = on ? width - offset : offset;
-            paint.setColor(on ? 0xffffbc3d : 0xffdce6f4);
+            paint.setColor(on ? accent : theme.text);
             canvas.drawCircle(x, center, radius, paint);
             drawWindshield(canvas, x, center, radius * .62f);
         }
 
         private void drawWindshield(Canvas canvas, float x, float y, float size) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setColor(0xff142132);
+            paint.setColor(theme == ClimateTheme.DAY ? 0xffffffff : 0xff142132);
             paint.setStrokeWidth(dp(2));
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);

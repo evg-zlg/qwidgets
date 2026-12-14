@@ -13,6 +13,8 @@ skin = "Lcom/openos/skin/WTSkinManager;"
 info = "Lcom/openos/skin/info/SkinInfo;"
 required = {
     (skin, "get", "()" + skin),
+    (skin, "getDrawable", "(I)Landroid/graphics/drawable/Drawable;"),
+    (skin, "getColor", "(I)I"),
     (skin, "getCurrentSkinInfo", "()" + info),
     (info, "getSkinParams", "()Landroid/os/Bundle;"),
     ("Lcom/tinnove/servicecard/IServiceCard;", "onSkinChange", f"({skin})V"),

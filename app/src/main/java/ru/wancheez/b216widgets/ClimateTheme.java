@@ -19,8 +19,10 @@ enum ClimateTheme {
         this.outline = outline;
     }
 
-    static ClimateTheme choose(Boolean night, int uiMode) {
-        if (night != null) return night ? NIGHT : DAY;
+    static ClimateTheme choose(Object night, int uiMode) {
+        // B216 launcher cards consume both Boolean and String skin parameters.
+        if (Boolean.TRUE.equals(night) || "true".equalsIgnoreCase(String.valueOf(night))) return NIGHT;
+        if (Boolean.FALSE.equals(night) || "false".equalsIgnoreCase(String.valueOf(night))) return DAY;
         return (uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO ? DAY : NIGHT;
     }
 
@@ -32,7 +34,7 @@ enum ClimateTheme {
             if (info != null) {
                 Bundle params = (Bundle) info.getClass().getMethod("getSkinParams").invoke(info);
                 if (params != null && params.containsKey("NightMode"))
-                    return choose(params.getBoolean("NightMode"), uiMode);
+                    return choose(params.get("NightMode"), uiMode);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             // The skin service may still be starting when the launcher creates a card.

@@ -24,3 +24,12 @@ unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes3
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes4.dex > build/tests/navigation.dex
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes.dex > build/tests/compat.dex
 "$tools/dexdump" build/tests/compat.dex build/tests/launcher.dex build/tests/navigation.dex | python3 tests/check_launcher_contract.py
+
+# Both the launcher and the B216 theme package must expose the DeskCard palette.
+for apk in Q05-B216-dump/dump/apk/{com.tinnove.launcher/WT_NewLauncher,com.autopai.theme.restheme/WT_ThemeResourcesTheme}.apk; do
+    resources=$("$tools/aapt" dump resources "$apk")
+    for entry in drawable/launcher_desk_card_bg color/scene_quick_card_{text_font,exec_bg_color,bg_stroke_color}; do
+        [[ "$resources" == *":$entry:"* ]] || { echo "Missing $entry in $apk" >&2; exit 1; }
+    done
+done
+echo "B216 launcher and theme card resources passed"

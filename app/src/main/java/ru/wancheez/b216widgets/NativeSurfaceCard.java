@@ -105,11 +105,16 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
             main.post(() -> updateTheme(manager));
             return;
         }
-        ClimateTheme next = ClimateTheme.read(getContext().getClassLoader(), manager,
-                getResources().getConfiguration().uiMode);
+        // Embedded controls inherit the grid's palette across attach/configuration callbacks.
+        if (!block.isEmpty() && theme != null) return;
+        applyColors(ClimateTheme.read(getContext().getClassLoader(), manager,
+                getResources().getConfiguration().uiMode));
+    }
+
+    void applyColors(ClimateTheme next) {
         if (next == theme) return;
         theme = next;
-        setBackground(CardFrame.background(getContext(), theme.panel, theme.border));
+        if (block.isEmpty()) setBackground(CardFrame.background(getContext(), theme.panel, theme.border));
         status.setTextColor(theme.status);
         if (preview) {
             if (sample != null) removeView(sample);
