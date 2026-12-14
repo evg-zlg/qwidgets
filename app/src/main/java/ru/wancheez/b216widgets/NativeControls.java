@@ -1,5 +1,9 @@
 package ru.wancheez.b216widgets;
 
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
+import java.lang.reflect.Proxy;
 import android.content.Context;
 import android.widget.ImageView;
 import android.view.LayoutInflater;
@@ -25,12 +29,19 @@ final class NativeControls implements AutoCloseable {
     private final android.widget.TextView[] labels = new android.widget.TextView[3];
 
     void showCabin(double value) {
-        labels[2].setText(CabinReading.label(value));
+        if (labels[2] != null) labels[2].setText(CabinReading.label(value));
     }
 
     void applyTheme(boolean night) {
         int color = (night ? ClimateTheme.NIGHT : ClimateTheme.DAY).text;
-        for (android.widget.TextView label : labels) label.setTextColor(color);
+        if (wiperDials != null) {
+            for (int i = 0; i < wiperDials.getChildCount(); i++) {
+                FrameLayout hit = (FrameLayout) wiperDials.getChildAt(i);
+                ImageView icon = (ImageView) hit.getChildAt(0);
+                ((WiperLevelDrawable) icon.getDrawable()).setNight(night);
+            }
+        }
+        for (android.widget.TextView label : labels) if (label != null) label.setTextColor(color);
     }
 
     static boolean accepts(XC_LoadPackage.LoadPackageParam load) {
@@ -41,12 +52,25 @@ final class NativeControls implements AutoCloseable {
                     .equals(StockCardHook.sha256(load.appInfo.sourceDir));
         } catch (Exception failure) { NativeSurfaceHost.log("unsupported source: " + failure); return false; }
     }
-    NativeControls(Context context) {
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private StockSubview primary, maintenance;
+    private WiperMaintenanceController wiperMaintenance;
+    private boolean closed;
+    private LinearLayout wiperDials;
+
+    private final String block;
+    NativeControls(Context context, String block) {
+        this.block = block;
         this.context = context;
         loader = context.getClassLoader();
         root = VehicleCardViews.content(context);
         try {
-            comfort();
+            if (!block.isEmpty()) root.setPadding(0,0,0,0);
+            if (VEHICLE.equals(context.getPackageName())) {
+                if ("service".equals(block)) wiperMaintenance();
+                else if ("sensitivity".equals(block)) wipers();
+                else throw new IllegalArgumentException();
+            } else comfort();
         } catch (Throwable failure) {
             close(); throw new IllegalStateException("Native controls unavailable", failure);
         }
@@ -87,14 +111,31 @@ final class NativeControls implements AutoCloseable {
         String[][] descriptions = {{"Подогрев водительского сиденья", "Вентиляция водительского сиденья"},
                 {"Подогрев пассажирского сиденья", "Вентиляция пассажирского сиденья"},
                 {"Рециркуляция воздуха", "Обогрев заднего стекла"}};
-        for (int col = 0; col < 3; col++) {
-            FrameLayout[] cells = VehicleCardViews.comfortColumn(col < 2 ? seatGroups : airGroups, col, labels);
-            for (int row = 0; row < cells.length; row++) {
-                View button = fieldView(col == 2 ? air : seats, buttons[col][row]);
-                button.setContentDescription(descriptions[col][row]);
-                if (button instanceof ImageView) ((ImageView) button).setScaleType(ImageView.ScaleType.FIT_CENTER);
-                move(button, cells[row]);
-                if (col < 2) move(fieldView(seats, overlays[col][row]), cells[row]);
+        if (!block.isEmpty()) {
+            int index = WidgetSpec.controlIndex(block);
+            FrameLayout owner = index < 4 ? seatsOwner : airOwner;
+            FrameLayout cell = new FrameLayout(context);
+            Object source = index < 4 ? seats : air;
+            View button = fieldView(source, buttons[index/2][index%2]);
+            button.setContentDescription(descriptions[index/2][index%2]);
+            if (button instanceof ImageView) ((ImageView) button).setScaleType(ImageView.ScaleType.FIT_CENTER);
+            move(button, cell);
+            if (index < 4) move(fieldView(source, overlays[index/2][index%2]), cell);
+            groups.removeView(owner);
+            root.removeAllViews();
+            owner.removeAllViews();
+            owner.addView(cell, new FrameLayout.LayoutParams(-1,-1));
+            root.addView(owner, new LinearLayout.LayoutParams(-1,-1));
+        } else {
+            for (int col = 0; col < 3; col++) {
+                FrameLayout[] cells = VehicleCardViews.comfortColumn(col < 2 ? seatGroups : airGroups, col, labels);
+                for (int row = 0; row < cells.length; row++) {
+                    View button = fieldView(col == 2 ? air : seats, buttons[col][row]);
+                    button.setContentDescription(descriptions[col][row]);
+                    if (button instanceof ImageView) ((ImageView) button).setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    move(button, cells[row]);
+                    if (col < 2) move(fieldView(seats, overlays[col][row]), cells[row]);
+                }
             }
         }
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
@@ -122,7 +163,137 @@ final class NativeControls implements AutoCloseable {
         VehicleCardViews.placeComfort(view, cell);
     }
 
+    private void wipers() throws Exception {
+        Object binding = binding("com.wt.vehiclecenter.vehiclesetting.databinding.ViewholderTitleContentLayoutBinding");
+        Class<?> sub = loader.loadClass("com.wt.vehiclecenter.vehiclesetting.carbody.views.RainWipersSubView");
+        Object subview = XposedHelpers.newInstance(sub, binding);
+        Object model = loader.loadClass("com.wt.vehiclecenter.vehiclesetting.carbody.viewmodels.CarBodyElseViewModel")
+                .getConstructor().newInstance();
+        primary = new StockSubview(subview);
+        primary.start(model, "Q05Wipers", "Q05WipersCard");
+        Object control = XposedHelpers.getObjectField(subview, "autoWiperSensitivity");
+        if (control == null) throw new IllegalStateException("Native sensitivity function not supported");
+        ViewGroup nav = (ViewGroup) XposedHelpers.callMethod(control, "getCapsuleView");
+        if (nav.getParent() instanceof ViewGroup) ((ViewGroup) nav.getParent()).removeView(nav);
+        View source = (View) XposedHelpers.callMethod(binding, "getRoot");
+        root.addView(source, new LinearLayout.LayoutParams(0, 0));
+        FrameLayout choices = VehicleCardViews.wiperArea(root);
+        nav.setAlpha(0f);
+        nav.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        choices.addView(nav, new FrameLayout.LayoutParams(-1, -1));
+        int iconId = context.getResources().getIdentifier("ic_cockpit_wiper_normal", "drawable", VEHICLE);
+        Drawable stockIcon = context.getDrawable(iconId);
+        if (stockIcon == null) throw new IllegalStateException("Stock windshield icon missing");
+        LinearLayout dials = VehicleCardViews.dials(context, stockIcon);
+        wiperDials = dials;
+        choices.addView(dials, new FrameLayout.LayoutParams(-1, -1));
+        for (int i = 0; i < dials.getChildCount(); i++) {
+            View dial = dials.getChildAt(i);
+            dial.setContentDescription("Чувствительность дворников: " + (i + 1) + " из 5");
+            dial.setOnTouchListener(new NativeTabTouch(nav, (position, hit) -> {
+                for (int child = 0; child < nav.getChildCount(); child++) {
+                    View item = nav.getChildAt(child);
+                    if (((Number) XposedHelpers.callMethod(nav, "getChildAdapterPosition", item)).intValue() == position) {
+                        item.getHitRect(hit);
+                        return hit.intersect(0, 0, nav.getWidth(), nav.getHeight());
+                    }
+                }
+                NativeSurfaceHost.log("wipers: native tab unavailable index=" + position);
+                return false;
+            }, i));
+        }
+        Runnable redraw = new Runnable() {
+            private int previousSelection = Integer.MIN_VALUE;
+            @Override public void run() {
+                if (closed) return;
+                int selected = ((Number) XposedHelpers.callMethod(control, "getSelectedItem")).intValue();
+                boolean enabled = !XposedHelpers.getBooleanField(nav, "isUnable");
+                VehicleCardViews.updateDials(dials, enabled, selected);
+                if (selected != previousSelection) {
+                    NativeSurfaceHost.log("wipers: native selected index=" + selected);
+                    previousSelection = selected;
+                }
+                main.postDelayed(this, 200);
+            }
+        };
+        main.post(redraw);
+
+        NativeSurfaceHost.log("wipers: native RainWipersSubView, five original tabs created");
+    }
+    private void wiperMaintenance() {
+        WiperMaintenanceView footer = VehicleCardViews.wiperMaintenance(root);
+        try {
+            String security = "com.wt.vehiclecenter.vehiclesetting.security.";
+            Object binding = binding("com.wt.vehiclecenter.vehiclesetting.databinding.ViewholderTitleContentLayoutBinding");
+            Object view = XposedHelpers.newInstance(loader.loadClass(security + "views.SecurityOtherView"), binding);
+            Object model = loader.loadClass(security + "viewmodels.SecurityViewModel").getConstructor().newInstance();
+            View source = (View) XposedHelpers.callMethod(binding, "getRoot");
+            footer.addStockView(source);
+            maintenance = new StockSubview(view);
+            maintenance.start(model, "Q05WiperMaintenance", "Q05WipersCard");
+            wiperMaintenance = new WiperMaintenanceController(footer, view, model);
+        } catch (Throwable failure) {
+            if (maintenance != null) maintenance.close();
+            maintenance = null;
+            NativeSurfaceHost.log("wiper maintenance unavailable: " + failure);
+        }
+    }
+
+    private final class StockSubview implements AutoCloseable {
+        private final Object subview;
+        private Object lifecycle, modelStore;
+
+        StockSubview(Object subview) { this.subview = subview; }
+
+        void start(Object model, String key, String page) throws Exception {
+            modelStore = loader.loadClass("androidx.lifecycle.ViewModelStore").getConstructor().newInstance();
+            XposedHelpers.callMethod(modelStore, "put", key, model);
+            Class<?> ownerType = loader.loadClass("androidx.lifecycle.LifecycleOwner");
+            final Object[] registry = new Object[1];
+            Object owner = Proxy.newProxyInstance(loader, new Class<?>[]{ownerType}, (p, m, a) -> {
+                if (m.getName().equals("getLifecycle")) return registry[0];
+                return objectMethod(p, m.getName(), a);
+            });
+            lifecycle = registry[0] = XposedHelpers.newInstance(loader.loadClass("androidx.lifecycle.LifecycleRegistry"), owner);
+            Class<?> containerType = loader.loadClass("com.wt.vehiclecenter.common.arc.IPageViewContainer");
+            Object container = Proxy.newProxyInstance(loader, new Class<?>[]{containerType}, (p, m, a) -> {
+                switch (m.getName()) {
+                    case "getLifecycleOwner": return owner;
+                    case "getViewModelOfPage": return model;
+                    case "getPageName": return page;
+                    case "getContainerActivity": case "getOnCarModelChangeListener": return null;
+                    default: return objectMethod(p, m.getName(), a);
+                }
+            });
+            XposedHelpers.callMethod(subview, "init", container, null);
+            // Native onCreate builds its functions, requests state and installs ACC/model observers.
+            lifecycle("ON_CREATE"); lifecycle("ON_START"); lifecycle("ON_RESUME");
+        }
+        @SuppressWarnings({"unchecked", "rawtypes"}) private void lifecycle(String event) throws Exception {
+            Class<?> type = loader.loadClass("androidx.lifecycle.Lifecycle$Event");
+            XposedHelpers.callMethod(lifecycle, "handleLifecycleEvent", Enum.valueOf((Class) type, event));
+        }
+
+        @Override public void close() {
+            if (lifecycle != null) try { lifecycle("ON_DESTROY"); } catch (Throwable f) { NativeSurfaceHost.log("lifecycle cleanup: " + f); }
+            try { XposedHelpers.callMethod(subview, "release"); } catch (Throwable f) { NativeSurfaceHost.log("subview cleanup: " + f); }
+            if (modelStore != null) try { XposedHelpers.callMethod(modelStore, "clear"); } catch (Throwable f) { NativeSurfaceHost.log("model cleanup: " + f); }
+        }
+    }
+
+    private static Object objectMethod(Object p, String method, Object[] args) {
+        switch (method) {
+            case "toString": return "Q05CardOwner";
+            case "hashCode": return System.identityHashCode(p);
+            case "equals": return p == args[0];
+            default: throw new UnsupportedOperationException(method);
+        }
+    }
     @SuppressWarnings("unchecked") @Override public void close() {
+        closed = true; main.removeCallbacksAndMessages(null);
+        if (wiperMaintenance != null) wiperMaintenance.close();
+        if (maintenance != null) maintenance.close();
+        if (primary != null) primary.close();
         for (Object owner : owners) try {
             Object presenter = XposedHelpers.getObjectField(owner, "mPresenter");
             if (presenter != null) { XposedHelpers.callMethod(presenter, "detachView"); XposedHelpers.callMethod(presenter, "onDestroy"); }

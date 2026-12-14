@@ -36,3 +36,6 @@ __pycache__/
 Thumbs.db
 AGENTS.md
 /docs/screenshots/*~RF*.TMP
+
+# Local browser preview
+/preview/

@@ -20,11 +20,15 @@ final class CabinTemperature {
     private static final ExecutorService READER = Executors.newSingleThreadExecutor();
 
     static void request(Context context, Handler main, DoubleConsumer callback) {
+        request(context, main, false, callback);
+    }
+
+    static void request(Context context, Handler main, boolean rain, DoubleConsumer callback) {
         READER.execute(() -> {
             try (android.content.ContentProviderClient client = context.getContentResolver()
                     .acquireUnstableContentProviderClient(NativeControls.VEHICLE + ".androidx-startup")) {
                 if (client != null) {
-                    context.sendOrderedBroadcast(new Intent(ACTION).setPackage(NativeControls.VEHICLE),
+                    context.sendOrderedBroadcast(new Intent(ACTION).putExtra("rain", rain).setPackage(NativeControls.VEHICLE),
                             null, new BroadcastReceiver() {
                                 @Override public void onReceive(Context ignored, Intent intent) {
                                     if (getResultCode() != RESPONSE) {
@@ -51,7 +55,7 @@ final class CabinTemperature {
                 READER.execute(() -> {
                     try {
                         result.setResultCode(RESPONSE);
-                        Object reading = readCabin(app);
+                        Object reading = readCabin(app, intent.getBooleanExtra("rain", false));
                         double value = CabinReading.decode(reading);
                         if (Double.isFinite(value)) {
                             result.setResultData(Double.toString(value));
@@ -69,12 +73,12 @@ final class CabinTemperature {
         }, new IntentFilter(ACTION), NativeSurfaceHost.PERMISSION, main, Context.RECEIVER_EXPORTED);
     }
 
-    private static Object readCabin(Context app) throws ClassNotFoundException {
+    private static Object readCabin(Context app, boolean rain) throws ClassNotFoundException {
         Class<?> type = app.getClassLoader().loadClass("com.openos.virtualcar.VirtualCar");
         Object car = XposedHelpers.callStaticMethod(type, "createVirtualCar");
         if (car == null) return null;
         Object properties = XposedHelpers.callMethod(car, "getVirtualCarManager", "virtualcar_property_service");
         if (properties == null) return null;
-        return XposedHelpers.callMethod(properties, "getValue", AIR_TEMPERATURE, CABIN_AREA);
+        return XposedHelpers.callMethod(properties, "getValue", rain ? 0x31400356 : AIR_TEMPERATURE, rain ? 0 : CABIN_AREA);
     }
 }

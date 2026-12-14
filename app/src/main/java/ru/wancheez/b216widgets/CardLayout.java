@@ -15,7 +15,7 @@ final class CardLayout {
     static final String[] IDS = {CLIMATE};
 
     static boolean custom(String id) {
-        return Arrays.asList(IDS).contains(id);
+        return id != null && (id.startsWith(WidgetSpec.PREFIX) || Arrays.asList(IDS).contains(id));
     }
 
     static final class Saved {

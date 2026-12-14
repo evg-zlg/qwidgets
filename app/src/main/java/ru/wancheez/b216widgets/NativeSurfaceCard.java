@@ -1,4 +1,5 @@
 package ru.wancheez.b216widgets;
+import android.content.ContentProviderClient;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -47,10 +48,15 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     private final Runnable cabinRefresh = this::refreshCabin;
     private double cabin = Double.NaN;
     private final Runnable restart = this::startWhenMeasured;
+    private final String block;
     NativeSurfaceCard(Context context, boolean preview) {
+        this(context, preview, "");
+    }
+    NativeSurfaceCard(Context context, boolean preview, String block) {
         super(context);
         this.preview = preview;
-        target = NativeControls.CLIMATE;
+        this.block = block;
+        target = block.equals("service") || block.equals("sensitivity") ? NativeControls.VEHICLE : NativeControls.CLIMATE;
         setClipToOutline(true);
         status = new TextView(context);
         updateTheme(null);
@@ -193,7 +199,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
     private void start() {
         try {
-            String expected = NativeControls.CLIMATE_SHA;
+            String expected = target.equals(NativeControls.VEHICLE) ? NativeControls.VEHICLE_SHA : NativeControls.CLIMATE_SHA;
             ApplicationInfo app = getContext().getPackageManager().getApplicationInfo(target, 0);
             if (!app.sourceDir.equals(trustedSource)) {
                 if (!expected.equals(StockCardHook.sha256(app.sourceDir))) {
@@ -246,7 +252,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                             main.removeCallbacks(retry);
                             command(NativeSurfaceHost.RESIZE);
                             command(NativeSurfaceHost.THEME);
-                            refreshCabin();
+                            if (block.isEmpty()) refreshCabin();
                             NativeSurfaceHost.log("slot attached " + target);
 
                         });
@@ -275,6 +281,10 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                 }
             };
             callback = receiver;
+            if (NativeControls.VEHICLE.equals(target)) {
+                new Thread(() -> acquireVehicleProvider(receiver), "WidgetVehicle").start();
+                return;
+            }
             service = new ServiceConnection() {
                 @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                     if (service == this && attempts == 0) request();
@@ -299,7 +309,29 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         }
     }
 
+    private ContentProviderClient provider;
     private final Runnable retry = this::request;
+    private void acquireVehicleProvider(Binder receiver) {
+        ContentProviderClient client = null;
+        try {
+            client = getContext().getContentResolver()
+                    .acquireUnstableContentProviderClient(target + ".androidx-startup");
+        } catch (RuntimeException failure) {
+            NativeSurfaceHost.log("vehicle provider: " + failure);
+        }
+        ContentProviderClient acquired = client;
+        main.post(() -> {
+            if (callback != receiver || !canConnect()) {
+                if (acquired != null) acquired.close();
+            } else if (acquired == null) {
+                reconnect("Настройки автомобиля ещё загружаются");
+            } else {
+                provider = acquired;
+                attempts = 0;
+                request();
+            }
+        });
+    }
     private void request() {
         main.removeCallbacks(retry);
         if (!canConnect() || remote != null) return;
@@ -317,6 +349,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
             return;
         }
         Bundle extras = new Bundle(); extras.putBinder("callback", callback); extras.putBinder("host", surface.getHostToken());
+        extras.putString("block", block);
         extras.putBoolean("night", theme == ClimateTheme.NIGHT);
         extras.putInt("width", width); extras.putInt("height", height);
         try {
@@ -395,6 +428,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         attempts = 0;
         if (bound && service != null) try { getContext().unbindService(service); } catch (RuntimeException ignored) { }
         bound = false;
+        if (provider != null) { provider.close(); provider = null; }
         service = null;
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }

@@ -6,7 +6,7 @@ tools=${B216_BUILD_TOOLS:-build/tools/android-14}
 platform=${ANDROID_JAR:-build/tools/android-34/android.jar}
 mkdir -p build/tests
 javac --release 11 -cp "$json:$platform" -d build/tests \
-    app/src/main/java/ru/wancheez/b216widgets/{StableRelease,CardLayout,CabinReading,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
+    app/src/main/java/ru/wancheez/b216widgets/{StableRelease,CardLayout,WidgetSpec,WiperState,CabinReading,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
     tests/{StableReleaseTest,CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
 java -ea -cp "build/tests:$json" ru.wancheez.b216widgets.StableReleaseTest
 java -cp "build/tests:$json" ru.wancheez.b216widgets.CardLayoutTest
@@ -16,6 +16,9 @@ java -ea -cp build/tests ru.wancheez.b216widgets.NavigationTest
 java -ea -cp "build/tests:$platform" ru.wancheez.b216widgets.ClimateThemeTest
 "$tools/dexdump" -d Q05-B216-dump/dump/apk/com.wt.airconditioner/WT_AirConditioner.apk |
     python3 tests/check_native_contract.py /dev/stdin
+"$tools/dexdump" -d Q05-B216-dump/dump/apk/com.wt.vehiclecenter/WT_VehicleCenter8676.apk |
+    awk '/Class #/{header=$0} /Class descriptor/{print header; show=($0 ~ /com\/wt\/vehiclecenter\/|androidx\/lifecycle\//)} show' |
+    python3 tests/check_vehicle_contract.py /dev/stdin
 java -ea -cp "build/tests:$json:$platform" ru.wancheez.b216widgets.StockWeatherTest
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes3.dex > build/tests/launcher.dex
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes4.dex > build/tests/navigation.dex

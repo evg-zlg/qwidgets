@@ -1,5 +1,7 @@
 package ru.wancheez.b216widgets;
 
+import android.graphics.drawable.Drawable;
+import android.widget.ImageView;
 import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
@@ -63,4 +65,55 @@ final class VehicleCardViews {
     }
 
     private static int dp(Context context, int value) { return CardFrame.dp(context, value); }
+    static final int WIPER_SIZE = 104;
+    static FrameLayout wiperArea(LinearLayout root) {
+        Context context = root.getContext();
+        FrameLayout area = new FrameLayout(context);
+        root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+        return area;
+    }
+
+    static WiperMaintenanceView wiperMaintenance(LinearLayout root) {
+        Context context = root.getContext();
+        WiperMaintenanceView footer = new WiperMaintenanceView(context);
+        root.addView(footer, new LinearLayout.LayoutParams(-1, -1));
+        return footer;
+    }
+
+    static LinearLayout dials(Context context, Drawable windshield) {
+        LinearLayout row = new LinearLayout(context);
+        for (int i = 0; i < 5; i++) {
+            FrameLayout hitArea = new FrameLayout(context);
+            row.addView(hitArea, new LinearLayout.LayoutParams(0, -1, 1));
+            ImageView icon = new ImageView(context);
+            WiperLevelDrawable dial = new WiperLevelDrawable(
+                    i + 1, context.getResources().getDisplayMetrics().density, windshield);
+            icon.setImageDrawable(dial);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            int cap = dp(context, WIPER_SIZE);
+            hitArea.addView(icon, new FrameLayout.LayoutParams(cap, cap, Gravity.CENTER));
+            hitArea.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int side = Math.max(1, Math.min(cap, Math.min(r - l - dp(context, 4), b - t - dp(context, 4))));
+                FrameLayout.LayoutParams size = (FrameLayout.LayoutParams) icon.getLayoutParams();
+                if (size.width != side || size.height != side) {
+                    size.width = side;
+                    size.height = side;
+                    icon.setLayoutParams(size);
+                }
+            });
+        }
+        return row;
+    }
+
+    static void updateDials(LinearLayout row, boolean enabled, int selected) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            FrameLayout hitArea = (FrameLayout) row.getChildAt(i);
+            ImageView icon = (ImageView) hitArea.getChildAt(0);
+            icon.setEnabled(enabled);
+            icon.setSelected(i == selected);
+            hitArea.setSelected(i == selected);
+        }
+    }
+
 }

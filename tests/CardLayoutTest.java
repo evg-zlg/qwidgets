@@ -42,6 +42,21 @@ public final class CardLayoutTest {
         } catch (IllegalArgumentException expected) {
             checks++;
         }
+        WidgetSpec one = new WidgetSpec(), two = new WidgetSpec();
+        WidgetSpec.Block service = new WidgetSpec.Block(WidgetSpec.Kind.service, 0);
+        one.blocks.add(service);
+        check(!one.fits(new WidgetSpec.Block(WidgetSpec.Kind.cabin, 1)), "overlap");
+        check(!one.fits(new WidgetSpec.Block(WidgetSpec.Kind.rain, 3)), "overflow");
+        check(one.fits(new WidgetSpec.Block(WidgetSpec.Kind.sensitivity, 4)), "second row");
+        String encoded = WidgetSpec.encode(List.of(one, two));
+        check(WidgetSpec.parse(encoded).get(one.id).blocks.get(0).kind == WidgetSpec.Kind.service, "catalog");
+        List<String> mixed = List.of(one.id, two.id, "a", CLIMATE, "c");
+        CardLayout.Saved custom = CardLayout.save(json(mixed));
+        check(CardLayout.restore(custom.state, List.of("a","c")).equals(mixed), "two widgets");
+        check(!custom.nativeCards.contains(WidgetSpec.PREFIX), "native only");
+        check(WiperState.canToggle(true, null, true, 100, 1500), "confirmed");
+        check(!WiperState.canToggle(true, false, true, 100, 1500), "pending");
+        check(!WiperState.canToggle(true, null, true, 1500, 1500), "stale");
         System.out.println("CardLayoutTest passed: " + checks + " assertions");
     }
 

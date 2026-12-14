@@ -51,7 +51,6 @@ final class NativeSurfaceHost {
     static void register(Application application) {
         if (NativeControls.VEHICLE.equals(application.getPackageName())) {
             CabinTemperature.register(application, MAIN);
-            return;
         }
         application.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
@@ -64,11 +63,11 @@ final class NativeSurfaceHost {
                 try {
                     Session prior = SESSIONS.get(callback);
                     if (prior != null) { prior.send(); return; }
-                    if (SESSIONS.size() >= 2) throw new IllegalStateException("Surface limit");
+                    if (SESSIONS.size() >= 16) throw new IllegalStateException("Surface limit");
                     Context display = new ContextThemeWrapper(application.createDisplayContext(application.getSystemService(
                             android.hardware.display.DisplayManager.class).getDisplay(0)),
                             application.getApplicationInfo().theme);
-                    Session session = new Session(display, host, callback, width, height);
+                    Session session = new Session(display, host, callback, width, height, extras.getString("block", ""));
                     session.controls.applyTheme(extras.getBoolean("night", true));
                     SESSIONS.put(callback, session);
                     session.send();
@@ -98,12 +97,12 @@ final class NativeSurfaceHost {
         Bitmap renderBuffer, lastFrame;
         final Runnable drawFrame = this::drawArtwork;
         boolean closed;
-        Session(Context context, IBinder hostToken, IBinder callback, int width, int height) throws Exception {
+        Session(Context context, IBinder hostToken, IBinder callback, int width, int height, String block) throws Exception {
             this.context = context; this.callback = callback;
             launcherUid = context.getPackageManager().getApplicationInfo("com.tinnove.launcher", 0).uid;
             try {
                 callback.linkToDeath(this, 0);
-                controls = new NativeControls(context);
+                controls = new NativeControls(context, block);
                 host = new SurfaceControlViewHost(context, context.getDisplay(), hostToken);
                 EmbeddedTouchFrame content = new EmbeddedTouchFrame(context, () -> {
                     try {

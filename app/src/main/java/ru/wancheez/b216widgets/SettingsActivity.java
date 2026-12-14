@@ -138,10 +138,16 @@ public final class SettingsActivity extends Activity {
         line(content, "Обновления", 30, ink, true);
         line(content, "Установлена версия " + version, 21, muted, false);
         StableRelease release = updates.release;
-        if (release != null) line(content, "Доступна версия " + release.version, 24, accent, true);
+        if (release != null) line(content, (release.prerelease ? "Предварительная версия " : "Доступна версия ") + release.version, 24, accent, true);
         updateStatus = line(content, updates.status, 21, ink, false);
         action(content, "Автопроверка раз в сутки   ·   " + (updates.automatic() ? "Вкл" : "Выкл"),
                 updates.automatic(), v -> updates.toggle());
+        if (!updates.downloading) {
+            action(content, "Предварительные версии   ·   " + (updates.previews() ? "Вкл" : "Выкл"),
+                    updates.previews(), v -> updates.togglePreviews());
+            if (updates.previews()) line(content, "Тестовые сборки могут работать нестабильно. "
+                    + "Отключение не вернёт предыдущую версию.", 18, muted, false);
+        }
         if (updates.downloading) action(content, "Отменить загрузку", false, v -> updates.cancel());
         if (!updates.busy()) {
             action(content, "Проверить обновления", false, v -> updates.check(true));
@@ -163,10 +169,10 @@ public final class SettingsActivity extends Activity {
         root.addView(menu, new LinearLayout.LayoutParams(dp(Math.min(380, width / 3)), -1));
         line(menu, "QWidgets", 30, ink, true);
         line(menu, "Q05   /   " + version, 18, muted, false);
-        String[] sections = {"Навигация", "Музыка", updateTitle(), "О приложении"};
+        String[] sections = {"Навигация", "Музыка", updateTitle(), "О приложении", "Мои виджеты"};
         for (int i = 0; i < sections.length; i++) {
             int index = i;
-            TextView entry = action(menu, sections[i], section == i, v -> { section = index; render(); });
+            TextView entry = action(menu, sections[i], section == i, v -> { if (index == 4) startActivity(new Intent(this, WidgetActivity.class)); else { section = index; render(); } });
             if (index == 2) updateMenu = entry;
         }
         ScrollView scroll = new ScrollView(this);

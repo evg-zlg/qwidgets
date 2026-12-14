@@ -1,0 +1,68 @@
+"""Read-only contract check against dexdump -d output from the pinned native APKs.
+Usage: python check_vehicle_contract.py vehicle.dis
+"""
+import re
+import sys
+from pathlib import Path
+
+texts = [Path(p).read_text(errors="replace") for p in sys.argv[1:]]
+assert len(texts) == 1
+checks = 0
+
+
+def cls(descriptor):
+    for text in texts:
+        match = re.search(r"Class descriptor\s+: '" + re.escape(descriptor) + "'", text)
+        if match:
+            a = text.rfind("Class #", 0, match.start())
+            b = text.find("Class #", match.end())
+            return text[a:b if b >= 0 else None]
+    raise AssertionError("Missing native class: " + descriptor)
+
+
+def require(descriptor, name, signature):
+    global checks
+    pattern = r"name\s+: '" + re.escape(name) + r"'\n\s+type\s+: '" + re.escape(signature) + "'"
+    assert re.search(pattern, cls(descriptor)), (descriptor, name, signature)
+    checks += 1
+
+
+vehicle = "Lcom/wt/vehiclecenter/"
+binding = vehicle + "vehiclesetting/databinding/ViewholderTitleContentLayoutBinding;"
+require(binding, "inflate", "(Landroid/view/LayoutInflater;)" + binding)
+require(vehicle + "vehiclesetting/carbody/views/RainWipersSubView;", "<init>", "(" + binding + ")V")
+require(vehicle + "vehiclesetting/carbody/views/RainWipersSubView;", "autoWiperSensitivity", vehicle + "vehiclesetting/common/view/TitleWithCapsuleViewForFunction;")
+require(vehicle + "vehiclesetting/carbody/viewmodels/CarBodyElseViewModel;", "<init>", "()V")
+require(vehicle + "common/base/BaseSubViewOfPage;", "init", "(" + vehicle + "common/arc/IPageViewContainer;Landroidx/fragment/app/FragmentManager;)V")
+require(vehicle + "common/view/TitleNavigationBarItem;", "getCapsuleView", "()" + vehicle + "common/view/VehNavigationBarView;")
+require(vehicle + "common/view/TitleNavigationBarItem;", "getSelectedItem", "()I")
+require("Landroidx/lifecycle/ViewModelStore;", "put", "(Ljava/lang/String;Landroidx/lifecycle/ViewModel;)V")
+require("Landroidx/lifecycle/LifecycleRegistry;", "<init>", "(Landroidx/lifecycle/LifecycleOwner;)V")
+model = cls(vehicle + "vehiclesetting/carbody/models/CarBodyElseModel;")
+assert "rsub-int/lit8" in model and "vc_alias_wiper_sensitivity" in model
+listener = cls(vehicle + "vehiclesetting/carbody/views/RainWipersSubView$createViewForFunction$1$1;")
+assert ".setBodySettingCapsuleValue:" in listener
+require(vehicle + "common/view/TitleSwitcherItem;", "getSwitcher", "()" + vehicle + "common/view/VehSwitch;")
+require(vehicle + "common/view/VehSwitch;", "onTouchEvent", "(Landroid/view/MotionEvent;)Z")
+require(vehicle + "common/arc/BaseModel;", "getVirtualCarValue", "(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;")
+security = vehicle + "vehiclesetting/security/"
+security_view = security + "views/SecurityOtherView;"
+security_vm = security + "viewmodels/SecurityViewModel;"
+security_model = security + "models/SecurityModel;"
+require(security_view, "<init>", "(" + binding + ")V")
+require(security_view, "wiperMaintenanceModeView",
+        vehicle + "vehiclesetting/common/view/TitleWithSwitchViewForFunction;")
+require(security_view, "isExhibitionMode", "()Z")
+require(security_vm, "<init>", "()V")
+require(security_vm, "securityModel", security_model)
+for getter in ("getVehGear", "getWiperWorkStatus", "getExhibitionMode"):
+    require(security_vm, getter, "()Lkotlinx/coroutines/flow/StateFlow;")
+require(vehicle + "common/arc/BaseViewModel;", "isAccOn", "()Lkotlinx/coroutines/flow/StateFlow;")
+stock_security = cls(security_view)
+assert all(value in stock_security for value in (
+    "vc_alias_wiper_maintenance_mode", ".setTouchIntercept:", ".setOnUnableListener:",
+    ".handleSwitchChecked:", ".onViewEnable:", ".setSwitchChecked:",
+))
+assert ".onIntercept:" in cls(vehicle + "common/view/VehSwitch;")
+assert "vc_alias_wiper_maintenance_mode" in cls(security_model)
+print(f"Native B216 contract passed: {checks} exact signatures and native callback/mapping checks")

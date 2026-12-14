@@ -24,7 +24,6 @@ import org.json.JSONObject;
 /** Native B216 cards, persisted separately from stock card lists. */
 public final class StockCardHook implements IXposedHookLoadPackage {
     private static final String LAUNCHER = "com.tinnove.launcher";
-    private static final String[] LABELS = {"Климат"};
     private static final String APK_SHA256 =
             "6c9222306af43c32741677020c83b05d6b3f58cb775e8258cce61c7955109f50";
     private static final String CARDS = "key_shared_preferences_cards";
@@ -167,7 +166,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                     List<?> cards = (List<?>) catalog.get(param.thisObject);
                     if (cards == null) return;
                     Map<String, Object> custom = new java.util.LinkedHashMap<>();
-                    List<?> entries = (List<?>) parseCards.invoke(null, cardJson(), entity);
+                    List<?> entries = (List<?>) parseCards.invoke(null, cardJson((Context) getContext.invoke(null)), entity);
                     for (Object entry : entries) custom.put((String) getId.invoke(entry), entry);
                     List<Object> updated = new ArrayList<>(custom.values());
                     for (Object card : cards) {
@@ -213,10 +212,12 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         });
     }
 
-    static String cardJson() throws Exception {
+    static String cardJson(Context context) throws Exception {
         JSONArray result = new JSONArray();
-        for (int i = 0; i < CardLayout.IDS.length; i++) {
-            String id = CardLayout.IDS[i];
+        Map<String,String> labels = new java.util.LinkedHashMap<>();
+        labels.put(CardLayout.CLIMATE, "Климат");
+        for (WidgetSpec widget : WidgetGrid.read(context).values()) labels.put(widget.id, widget.name);
+        for (String id : labels.keySet()) {
             JSONObject card = new JSONObject();
             card.put("className", id);
             card.put("verticalClassName", id);
@@ -228,7 +229,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
             card.put("cardResName", "ic_card_weather");
             card.put("verticalCardResName", "");
             card.put("cardShowType", "SDK");
-            card.put("cardName", LABELS[i]);
+            card.put("cardName", labels.get(id));
             card.put("type", "SMALL");
             result.put(card);
         }
@@ -264,7 +265,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         boolean preview = api.getName().endsWith("IServicePreviewCard");
         android.view.View content;
         if (CardLayout.CLIMATE.equals(id)) content = new NativeSurfaceCard(context, preview);
-        else throw new IllegalArgumentException("Unknown card: " + id);
+        else content = new WidgetGrid(context, id, preview);
         android.view.View view = new CardFrame(content, preview);
         return Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api},
                 (proxy, method, args) -> {
@@ -274,6 +275,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                         case "applyTheme":
                             if (content instanceof NativeSurfaceCard)
                                 ((NativeSurfaceCard) content).updateTheme(args[0]);
+                            if (content instanceof WidgetGrid) ((WidgetGrid) content).theme(args[0]);
                             return null;
                         case "equals": return proxy == args[0];
                         case "hashCode": return System.identityHashCode(proxy);

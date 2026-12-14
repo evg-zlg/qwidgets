@@ -38,6 +38,17 @@ final class Updates {
     }
 
     boolean automatic() { return prefs.getBoolean("auto", true); }
+    boolean previews() { return prefs.getBoolean("previews", false); }
+
+    void togglePreviews() {
+        if (downloading) return;
+        if (task != null) task.cancel();
+        task = null;
+        release = null;
+        prefs.edit().putBoolean("previews", !previews()).remove("latest").remove("checked").apply();
+        check(true);
+    }
+
     boolean busy() { return task != null; }
 
     void toggle() {
@@ -62,8 +73,8 @@ final class Updates {
     void pause() { foreground = false; }
 
     private void accept(String json) throws Exception {
-        release = json.isEmpty() ? null : StableRelease.parse(json, version);
-        status = json.isEmpty() ? "Стабильных выпусков пока нет"
+        release = json.isEmpty() ? null : StableRelease.parse(json, version, previews());
+        status = json.isEmpty() ? "Выпусков пока нет"
                 : release == null ? "Установлена актуальная версия" : "Доступно обновление";
     }
 
@@ -72,12 +83,13 @@ final class Updates {
         if (busy() || (!manual && age >= 0 && age < 86400000L)) return;
         UpdateDownload request = new UpdateDownload();
         task = request;
+        boolean includePreviews = previews();
         status = "Проверяем GitHub…";
         prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
         if (manual) activity.render();
         new Thread(() -> {
             try {
-                String json = request.latest();
+                String json = request.latest(includePreviews);
                 activity.runOnUiThread(() -> {
                     if (task != request) return;
                     try {

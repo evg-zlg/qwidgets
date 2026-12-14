@@ -12,20 +12,38 @@ public final class StableReleaseTest {
                 .put(new JSONObject().put("browser_download_url", url + ".sha256"));
         JSONObject data = new JSONObject().put("tag_name", "v1.0.10").put("assets", assets)
                 .put("draft", false).put("prerelease", false).put("body", "Новости");
-        StableRelease release = StableRelease.parse(data.toString(), "1.0.9");
+        StableRelease release = StableRelease.parse(data.toString(), "1.0.9", false);
         assert release.notes.equals("Новости") && release.size == 1234 && release.url.equals(url);
-        assert StableRelease.parse(data.toString(), "1.0.10") == null;
-        assert StableRelease.parse(data.toString(), "1.1.0") == null;
+        assert StableRelease.parse(data.toString(), "1.0.10", false) == null;
+        assert StableRelease.parse(data.toString(), "1.1.0", false) == null;
         for (String flag : new String[]{"draft", "prerelease"}) {
-            assert StableRelease.parse(data.put(flag, true).toString(), "1.0.2") == null;
+            assert StableRelease.parse(data.put(flag, true).toString(), "1.0.2", false) == null;
             data.put(flag, false);
         }
+        JSONObject beta = new JSONObject(data.toString().replace("1.0.10", "1.1.0-beta.10"))
+                .put("prerelease", true);
+        JSONObject older = new JSONObject(beta.toString().replace("beta.10", "beta.2"));
+        JSONObject draft = new JSONObject(beta.toString().replace("1.1.0", "2.0.0")).put("draft", true);
+        JSONObject incomplete = new JSONObject(beta.toString().replace("1.1.0", "3.0.0"));
+        incomplete.getJSONArray("assets").remove(1);
+        assert StableRelease.select(new JSONArray().put(draft).put(incomplete), null) == null;
+        JSONObject best = StableRelease.select(new JSONArray().put(older).put(data), null);
+        assert StableRelease.select(new JSONArray().put(beta).put(draft).put(incomplete), best) == beta;
+        assert StableRelease.parse(beta.toString(), "1.0.10", false) == null;
+        assert StableRelease.parse(beta.toString(), "1.1.0-beta.2", true).prerelease;
+        assert StableRelease.parse(beta.toString(), "1.1.0", true) == null;
+        assert StableRelease.parse(data.toString(), "1.0.10-rc.2", false) != null;
+        JSONObject flagged = new JSONObject(data.toString()).put("prerelease", true);
+        assert StableRelease.parse(flagged.toString(), "1.0.9", true).prerelease;
+        assert StableRelease.select(new JSONArray().put(flagged).put(data), null) == data;
+        JSONObject stable = new JSONObject(data.toString().replace("1.0.10", "1.1.0"));
+        assert StableRelease.select(new JSONArray().put(stable).put(beta), null) == stable;
         assets.remove(1);
         try {
-            StableRelease.parse(data.toString(), "1.0.2");
+            StableRelease.parse(data.toString(), "1.0.2", false);
             throw new AssertionError("Missing checksum accepted");
         } catch (IOException expected) {
-            System.out.println("Stable release selection and checksum asset passed");
+            System.out.println("Stable and pre-release selection and checksum asset passed");
         }
     }
 }

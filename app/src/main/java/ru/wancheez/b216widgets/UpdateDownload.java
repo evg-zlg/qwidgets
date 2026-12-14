@@ -15,7 +15,8 @@ import java.util.function.IntConsumer;
 import javax.net.ssl.HttpsURLConnection;
 
 final class UpdateDownload {
-    private static final String LATEST = "https://api.github.com/repos/wancheez/qwidgets/releases/latest";
+    private static final String RELEASES = "https://api.github.com/repos/wancheez/qwidgets/releases";
+    private static final String LATEST = RELEASES + "/latest";
     private volatile boolean cancelled;
     private volatile HttpsURLConnection active;
 
@@ -65,7 +66,20 @@ final class UpdateDownload {
         }
     }
 
-    String latest() throws IOException {
+    String latest(boolean includePreviews) throws Exception {
+        if (includePreviews) {
+            org.json.JSONObject best = null;
+            for (int page = 1; ; page++) {
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
+                fetch(RELEASES + "?per_page=30&page=" + page, body, 2 * 1024 * 1024, null);
+                org.json.JSONArray items = new org.json.JSONArray(body.toString("UTF-8"));
+                if (page == 1 && items.length() == 0) return "";
+                best = StableRelease.select(items, best);
+                if (items.length() < 30) break;
+            }
+            if (best == null) throw new IOException("Нет выпусков с подходящим APK и SHA-256");
+            return best.toString();
+        }
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         if (!fetch(LATEST, data, 512 * 1024, null)) return "";
         return data.toString("UTF-8");

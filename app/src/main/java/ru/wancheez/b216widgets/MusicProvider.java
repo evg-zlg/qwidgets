@@ -11,6 +11,16 @@ import android.net.Uri;
 // The launcher and the settings activity run under different UIDs.
 public final class MusicProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://ru.wancheez.b216widgets.music/options");
+    static final Uri WIDGETS = Uri.parse("content://ru.wancheez.b216widgets.music/widgets");
+
+    static String widgets(Context context) {
+        return prefs(context).getString("widgets_v1", "[]");
+    }
+
+    static void saveWidgets(Context context, String json) {
+        prefs(context).edit().putString("widgets_v1", json).apply();
+        context.getContentResolver().notifyChange(WIDGETS, null, 0);
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("music", Context.MODE_PRIVATE);
@@ -38,6 +48,11 @@ public final class MusicProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
+        if (WIDGETS.equals(uri)) {
+            MatrixCursor widgets = new MatrixCursor(new String[]{"widgets"}, 1);
+            widgets.addRow(new Object[]{widgets(getContext())});
+            return widgets;
+        }
         if (!URI.equals(uri)) throw new IllegalArgumentException();
         MusicOptions o = load(getContext());
         MatrixCursor cursor = new MatrixCursor(new String[]{"player", "mode", "seconds"}, 1);
