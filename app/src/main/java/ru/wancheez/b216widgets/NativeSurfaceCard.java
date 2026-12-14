@@ -44,8 +44,12 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     private ServiceConnection service;
     private boolean bound, started, alive, visible, incompatible;
     private int width, height, attempts, reconnects;
-    private String trustedSource;
-    private final Runnable cabinRefresh = this::refreshCabin;
+    // One sequential verifier per launcher. Never hash an APK on the scrolling thread.
+    private static final java.util.concurrent.ExecutorService verifier =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.Map<String, String> verified = new java.util.HashMap<>();
+    private int generation;
+    private Runnable unsubscribeCabin;
     private double cabin = Double.NaN;
     private final Runnable restart = this::startWhenMeasured;
     private final String block;
@@ -59,7 +63,8 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         target = block.equals("service") || block.equals("sensitivity") ? NativeControls.VEHICLE : NativeControls.CLIMATE;
         setClipToOutline(true);
         status = new TextView(context);
-        updateTheme(null);
+        if (block.isEmpty()) updateTheme(null);
+        else applyColors(ClimateTheme.choose(null, getResources().getConfiguration().uiMode));
         status.setTextSize(16);
         status.setGravity(Gravity.CENTER);
         status.setText("Подключение…");
@@ -200,23 +205,35 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         if (!canConnect() || started || incompatible) return;
         started = true;
         NativeSurfaceHost.log("slot " + target + " " + width + "x" + height);
-        start();
-    }
-    private void start() {
-        try {
-            String expected = target.equals(NativeControls.VEHICLE) ? NativeControls.VEHICLE_SHA : NativeControls.CLIMATE_SHA;
-            ApplicationInfo app = getContext().getPackageManager().getApplicationInfo(target, 0);
-            if (!app.sourceDir.equals(trustedSource)) {
-                if (!expected.equals(StockCardHook.sha256(app.sourceDir))) {
-                    incompatible = true;
-                    stop();
-                    fail("Версия штатного приложения не поддерживается");
-                    NativeSurfaceHost.log("unsupported native APK for " + target);
-                    return;
-                }
-                trustedSource = app.sourceDir;
+        int ticket = ++generation;
+        verifier.execute(() -> {
+            try {
+                String expected = target.equals(NativeControls.VEHICLE)
+                        ? NativeControls.VEHICLE_SHA : NativeControls.CLIMATE_SHA;
+                ApplicationInfo app = getContext().getPackageManager().getApplicationInfo(target, 0);
+                java.io.File apk = new java.io.File(app.sourceDir);
+                String source = app.sourceDir + ":" + apk.length() + ":" + apk.lastModified();
+                boolean trusted = source.equals(verified.get(target)) || expected.equals(StockCardHook.sha256(app.sourceDir));
+                if (trusted) verified.put(target, source);
+                main.post(() -> {
+                    if (ticket != generation) return;
+                    if (!trusted) {
+                        incompatible = true;
+                        stop();
+                        fail("Версия штатного приложения не поддерживается");
+                    } else if (canConnect()) start(app.uid);
+                    else stop();
+                });
+            } catch (Exception failure) {
+                main.post(() -> {
+                    if (ticket == generation) reconnect("Не удалось проверить штатное приложение");
+                });
             }
-            int uid = app.uid;
+        });
+    }
+
+    private void start(int uid) {
+        try {
             final Binder receiver = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
                     if (Binder.getCallingUid() != uid) return false;
@@ -257,7 +274,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                             main.removeCallbacks(retry);
                             command(NativeSurfaceHost.RESIZE);
                             command(NativeSurfaceHost.THEME);
-                            if (block.isEmpty()) refreshCabin();
+                            if (block.isEmpty()) subscribeCabin();
                             NativeSurfaceHost.log("slot attached " + target);
 
                         });
@@ -371,14 +388,13 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         status.setText(text);
         status.setVisibility(VISIBLE);
     }
-    private void refreshCabin() {
+    private void subscribeCabin() {
         IBinder session = remote;
         if (session == null || !visible || !alive || preview) return;
-        CabinTemperature.request(getContext(), main, value -> {
+        unsubscribeCabin = VehicleFeed.subscribe(getContext(), VehicleReadings.Signal.CABIN, value -> {
             if (remote != session || !alive || !visible) return;
             cabin = value;
             command(NativeSurfaceHost.CABIN);
-            main.postDelayed(cabinRefresh, 30_000);
         });
     }
 
@@ -410,7 +426,10 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
 
     private void releaseSession() {
-        main.removeCallbacks(cabinRefresh);
+        if (unsubscribeCabin != null) {
+            unsubscribeCabin.run();
+            unsubscribeCabin = null;
+        }
         if (remote != null && remoteDeath != null) {
             try { remote.unlinkToDeath(remoteDeath, 0); } catch (java.util.NoSuchElementException ignored) { }
         }
@@ -420,6 +439,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
 
     private void stop() {
+        generation++;
         main.removeCallbacks(retry);
         main.removeCallbacks(restart);
         callback = null;

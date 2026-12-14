@@ -5,16 +5,40 @@ import org.json.*;
 
 final class WidgetSpec {
     static final String PREFIX = "ru.wancheez.b216widgets.Widget_";
+    enum Category {
+        WIPERS("Дворники"), CLIMATE("Климат"), APPS("Ярлыки приложений"), TRIP("Текущая поездка");
+        final String title;
+        Category(String title) { this.title = title; }
+    }
+
     enum Kind {
         heatDriver("Подогрев водителя"), ventDriver("Вентиляция водителя"),
         heatPassenger("Подогрев пассажира"), ventPassenger("Вентиляция пассажира"),
-        recycle("Рециркуляция"), defrost("Обогрев стекла"), cabin("Салон"),
-        sensitivity("Чувствительность", 4), service("Сервисный режим", 2), rain("Осадки", 2);
+        recycle("Рециркуляция"), defrost("Обогрев стекла"),
+        cabin("Салон", Category.CLIMATE, VehicleReadings.Signal.CABIN),
+        sensitivity("Чувствительность", Category.WIPERS, 4, null),
+        service("Сервисный режим", Category.WIPERS, 1, null),
+        rain("Осадки", Category.WIPERS, 2, VehicleReadings.Signal.RAIN),
+        shortcut("Ярлык", Category.APPS, 1, null),
+        tripDistance("Пробег", Category.TRIP, VehicleReadings.Signal.DISTANCE),
+        tripTime("Время в пути", Category.TRIP, VehicleReadings.Signal.DURATION),
+        tripSpeed("Средняя скорость", Category.TRIP, VehicleReadings.Signal.SPEED),
+        tripConsumption("Средний расход", Category.TRIP, 2, VehicleReadings.Signal.CONSUMPTION);
+
         final String title;
+        final Category category;
         final int min;
-        Kind(String title) { this(title, 1); }
-        Kind(String title, int min) { this.title = title; this.min = min; }
-        boolean wiper() { return this == sensitivity || this == service || this == rain; }
+        final VehicleReadings.Signal signal;
+        Kind(String title) { this(title, Category.CLIMATE, 1, null); }
+        Kind(String title, Category category, VehicleReadings.Signal signal) {
+            this(title, category, 1, signal);
+        }
+        Kind(String title, Category category, int min, VehicleReadings.Signal signal) {
+            this.title = title;
+            this.category = category;
+            this.min = min;
+            this.signal = signal;
+        }
     }
 
     static int controlIndex(String key) {
@@ -26,6 +50,7 @@ final class WidgetSpec {
     static final class Block {
         final Kind kind;
         String label;
+        String component;
         int pos, width, height;
         Block(Kind kind, int pos) {
             this.kind = kind;
@@ -55,7 +80,7 @@ final class WidgetSpec {
         for (WidgetSpec card : cards) {
             JSONArray items = new JSONArray();
             for (Block b : card.blocks) items.put(new JSONObject().put("type", b.kind.name())
-                    .put("label", b.label).put("pos", b.pos).put("w", b.width).put("h", b.height));
+                    .put("component", b.component).put("label", b.label).put("pos", b.pos).put("w", b.width).put("h", b.height));
             array.put(new JSONObject().put("id", card.id).put("name", card.name).put("items", items));
         }
         return array.toString();
@@ -77,6 +102,7 @@ final class WidgetSpec {
                 JSONObject item = items.getJSONObject(j);
                 Block b = new Block(Kind.valueOf(item.getString("type")), item.getInt("pos"));
                 b.label = item.getString("label");
+                if (b.kind == Kind.shortcut) b.component = item.optString("component", "");
                 b.width = item.getInt("w");
                 b.height = item.getInt("h");
                 if (!card.fits(b)) throw new JSONException("Invalid grid");

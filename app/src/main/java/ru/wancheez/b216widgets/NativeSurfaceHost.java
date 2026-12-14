@@ -50,7 +50,7 @@ final class NativeSurfaceHost {
     }
     static void register(Application application) {
         if (NativeControls.VEHICLE.equals(application.getPackageName())) {
-            CabinTemperature.register(application, MAIN);
+            VehicleFeedHost.register(application);
         }
         application.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {

@@ -19,6 +19,12 @@ enum ClimateTheme {
         this.outline = outline;
     }
 
+    ClimateTheme forBackground(double luminance) {
+        if (luminance >= 0.25) return DAY;
+        if (luminance <= 0.18) return NIGHT;
+        return this;
+    }
+
     static ClimateTheme choose(Object night, int uiMode) {
         // B216 launcher cards consume both Boolean and String skin parameters.
         if (Boolean.TRUE.equals(night) || "true".equalsIgnoreCase(String.valueOf(night))) return NIGHT;

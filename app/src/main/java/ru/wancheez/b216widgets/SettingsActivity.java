@@ -1,21 +1,15 @@
 package ru.wancheez.b216widgets;
 
 import android.Manifest;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -26,9 +20,8 @@ import android.widget.Toast;
 import ru.wancheez.b216widgets.Navigation.Maps;
 import ru.wancheez.b216widgets.Navigation.Point;
 
-public final class SettingsActivity extends Activity {
+public final class SettingsActivity extends QWidgetsActivity {
     private SharedPreferences prefs;
-    private int bg, surface, ink, muted, accent, tint;
     private Updates updates;
     private TextView updateMenu, updateStatus;
     private int section;
@@ -40,7 +33,6 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
         prefs = NavigationActivity.prefs(this);
         try {
             version = getPackageManager().getPackageInfo(getPackageName(),
@@ -49,14 +41,6 @@ public final class SettingsActivity extends Activity {
             version = "—";
         }
         updates = new Updates(this, version);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        bg = dark ? 0xff0d1826 : 0xffeff3f7;
-        surface = dark ? 0xff192839 : 0xffffffff;
-        ink = dark ? 0xfff0f5ff : 0xff11253a;
-        muted = dark ? 0xffafc0d0 : 0xff506378;
-        accent = dark ? 0xff70ead1 : 0xff006857;
-        tint = dark ? 0xff153e3d : 0xffd5f5ec;
         if (saved != null) {
             section = saved.getInt("section");
             String key = saved.getString("editing");
@@ -78,42 +62,6 @@ public final class SettingsActivity extends Activity {
             out.putString("lat", lat.getText().toString());
             out.putString("lon", lon.getText().toString());
         }
-    }
-
-    private int dp(int size) { return Math.round(size * getResources().getDisplayMetrics().density); }
-
-    private LinearLayout column() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        return layout;
-    }
-
-    private TextView line(LinearLayout parent, String label, int size, int color, boolean bold) {
-        TextView text = new TextView(this);
-        text.setText(label);
-        text.setTextColor(color);
-        text.setTextSize(size);
-        text.setGravity(Gravity.CENTER_VERTICAL);
-        text.setPadding(dp(20), dp(12), dp(20), dp(12));
-        if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(6);
-        parent.addView(text, params);
-        return text;
-    }
-
-    private TextView action(LinearLayout parent, String title, boolean selected, View.OnClickListener click) {
-        TextView row = line(parent, title, 23, selected ? accent : ink, selected);
-        row.setMinHeight(dp(76));
-        row.setFocusable(true);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(selected ? tint : surface);
-        shape.setCornerRadius(dp(18));
-        row.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x335184ab), shape, null));
-        row.setOnClickListener(click);
-        row.setSelected(selected);
-        return row;
     }
 
     @Override protected void onPause() {

@@ -155,6 +155,17 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                     }
                 });
 
+        // Some launcher paths refresh only built-in cards in the display adapter.
+        try {
+            XposedHelpers.findAndHookMethod(manager, "skinChangeCards", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    WidgetGrid.skinChanged();
+                }
+            });
+        } catch (RuntimeException | LinkageError unavailable) {
+            XposedBridge.log("B216StockCard: skin refresh hook unavailable");
+        }
+
         XposedHelpers.findAndHookMethod(manager, "loadCardMap", new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 loading.set(true);

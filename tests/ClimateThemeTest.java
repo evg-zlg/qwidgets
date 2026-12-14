@@ -12,6 +12,10 @@ public final class ClimateThemeTest {
         }
         int day = Configuration.UI_MODE_TYPE_CAR | Configuration.UI_MODE_NIGHT_NO;
         int night = Configuration.UI_MODE_TYPE_CAR | Configuration.UI_MODE_NIGHT_YES;
+        assert ClimateTheme.NIGHT.forBackground(0.9) == ClimateTheme.DAY;
+        assert ClimateTheme.DAY.forBackground(0.03) == ClimateTheme.NIGHT;
+        assert ClimateTheme.NIGHT.forBackground(0.2) == ClimateTheme.NIGHT;
+        assert ClimateTheme.DAY.forBackground(0.2) == ClimateTheme.DAY;
         assert ClimateTheme.choose(true, day) == ClimateTheme.NIGHT;
         assert ClimateTheme.choose(false, night) == ClimateTheme.DAY;
         assert ClimateTheme.choose("true", day) == ClimateTheme.NIGHT;

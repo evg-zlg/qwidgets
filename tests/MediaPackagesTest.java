@@ -5,7 +5,36 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class MediaPackagesTest {
-    public static void main(String[] args) {
+    public static class Pkg {
+        private final String name;
+        private final int type;
+        Pkg(String name, int type) { this.name = name; this.type = type; }
+        public String getPackageName() { return name; }
+        public int getSourceType() { return type; }
+    }
+
+    public static final class Other extends Pkg {
+        public Other(String name) { super(name, 42); }
+    }
+
+    private static void wakeList() throws ReflectiveOperationException {
+        Pkg[] stock = {new Pkg("com.tinnove.qqmusic", 1), new Pkg("media", 2),
+                new Pkg("media", 3), new Pkg(MediaPackages.SPOTIFY, 7), new Other(MediaPackages.LITE)};
+        Pkg[] result = (Pkg[]) MediaPackages.extendSessions(stock, Other.class);
+        if (result.length != stock.length + 3) throw new AssertionError("Wrong wake list size");
+        for (int i = 0; i < stock.length; i++)
+            if (result[i] != stock[i]) throw new AssertionError("Native entry changed");
+        for (String player : MediaPackages.PLAYERS) {
+            long matches = Arrays.stream(result).filter(pkg -> player.equals(pkg.getPackageName())
+                    && pkg.getSourceType() == 42).count();
+            if (matches != 1) throw new AssertionError("Wake match " + player);
+        }
+        if (MediaPackages.extendSessions(result, Other.class) != result)
+            throw new AssertionError("Repeated wake extension");
+    }
+
+    public static void main(String[] args) throws ReflectiveOperationException {
+        wakeList();
         String[] original = args.length == 0
                 ? new String[] {"com.tinnove.mediacenter", "com.spotify.music"} : args;
         List<String> expected = new ArrayList<>(Arrays.asList(original));

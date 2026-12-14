@@ -45,11 +45,27 @@ public final class CardLayoutTest {
         WidgetSpec one = new WidgetSpec(), two = new WidgetSpec();
         WidgetSpec.Block service = new WidgetSpec.Block(WidgetSpec.Kind.service, 0);
         one.blocks.add(service);
+        check(service.width == 1 && one.fits(new WidgetSpec.Block(WidgetSpec.Kind.cabin, 1)), "service 1x1");
+        service.width = 2; // Existing widgets keep their saved dimensions.
         check(!one.fits(new WidgetSpec.Block(WidgetSpec.Kind.cabin, 1)), "overlap");
         check(!one.fits(new WidgetSpec.Block(WidgetSpec.Kind.rain, 3)), "overflow");
         check(one.fits(new WidgetSpec.Block(WidgetSpec.Kind.sensitivity, 4)), "second row");
+        WidgetSpec.Block shortcut = new WidgetSpec.Block(WidgetSpec.Kind.shortcut, 0);
+        shortcut.component = "example.app/example.app.Main";
+        shortcut.label = "Карты";
+        two.blocks.add(shortcut);
+        two.blocks.add(new WidgetSpec.Block(WidgetSpec.Kind.tripDistance, 1));
+        two.blocks.add(new WidgetSpec.Block(WidgetSpec.Kind.tripSpeed, 2));
+        two.blocks.add(new WidgetSpec.Block(WidgetSpec.Kind.tripTime, 3));
+        two.blocks.add(new WidgetSpec.Block(WidgetSpec.Kind.tripConsumption, 4));
+        check(!two.fits(new WidgetSpec.Block(WidgetSpec.Kind.shortcut, 5)), "consumption spans two cells");
         String encoded = WidgetSpec.encode(List.of(one, two));
+        check(WidgetSpec.parse(encoded).get(one.id).blocks.get(0).width == 2, "legacy service 2x1");
         check(WidgetSpec.parse(encoded).get(one.id).blocks.get(0).kind == WidgetSpec.Kind.service, "catalog");
+        WidgetSpec restored = WidgetSpec.parse(encoded).get(two.id);
+        check(shortcut.component.equals(restored.blocks.get(0).component), "launcher component");
+        check(shortcut.label.equals(restored.blocks.get(0).label), "shortcut label");
+        check(restored.blocks.get(4).kind.signal == VehicleReadings.Signal.CONSUMPTION, "EV trip");
         List<String> mixed = List.of(one.id, two.id, "a", CLIMATE, "c");
         CardLayout.Saved custom = CardLayout.save(json(mixed));
         check(CardLayout.restore(custom.state, List.of("a","c")).equals(mixed), "two widgets");

@@ -7,7 +7,7 @@ import android.widget.*;
 import java.util.*;
 import ru.wancheez.b216widgets.WidgetSpec.*;
 
-public final class WidgetActivity extends Activity {
+public final class WidgetActivity extends QWidgetsActivity {
     private Map<String, WidgetSpec> cards;
     private WidgetSpec draft;
     private LinearLayout page;
@@ -20,22 +20,87 @@ public final class WidgetActivity extends Activity {
         list();
     }
 
+    private LinearLayout side;
+
     private void page() {
+        LinearLayout root = new LinearLayout(this);
+        root.setBackgroundColor(bg);
+        int width = getResources().getConfiguration().screenWidthDp;
+        int gutter = dp(Math.max(16, (width - 1640) / 2));
+        root.setPadding(gutter, dp(22), gutter, dp(22));
+        side = column();
+        root.addView(side, new LinearLayout.LayoutParams(dp(Math.min(330, width / 3)), -1));
+        line(side, "QWidgets", 30, ink, true);
+        line(side, "Мои виджеты", 20, muted, false);
         ScrollView scroll = new ScrollView(this);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(40,24,40,24);
+        root.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
+        page = column();
+        page.setPadding(dp(24), 0, dp(8), dp(24));
         scroll.addView(page);
-        setContentView(scroll);
+        setContentView(root);
     }
 
-    private Button button(String text, Runnable click) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText(text);
-        b.setTextSize(18);
-        b.setOnClickListener(v -> click.run());
-        return b;
+    private TextView button(String title, boolean selected, Runnable click) {
+        TextView view = new TextView(this);
+        view.setText(title);
+        view.setTextSize(20);
+        if (selected) view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        view.setTextColor(selected ? accent : ink);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(8), dp(8), dp(8), dp(8));
+        view.setMinHeight(dp(68));
+        view.setFocusable(true);
+        style(view, selected);
+        view.setOnClickListener(v -> click.run());
+        return view;
+    }
+
+    private EditText field(String value) {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setText(value);
+        input.setTextColor(ink);
+        input.setHintTextColor(muted);
+        input.setTextSize(23);
+        input.setPadding(dp(20), dp(14), dp(20), dp(14));
+        input.setMinHeight(dp(68));
+        style(input, false);
+        return input;
+    }
+
+    private void choice(String title, String[] items, java.util.function.IntConsumer select) {
+        choice(title, items, select, null, null);
+    }
+
+    private void choice(String title, String[] items, java.util.function.IntConsumer select, EditText field, List<AppShortcuts> apps) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = column();
+        panel.setBackgroundColor(bg);
+        panel.setPadding(dp(20), dp(12), dp(20), dp(20));
+        line(panel, title, 26, ink, true);
+        if (field != null) panel.addView(field);
+        for (int i = 0; i < items.length; i++) {
+            int index = i;
+            TextView row = action(panel, items[i], false, v -> {
+                dialog.dismiss();
+                select.accept(index);
+            });
+            if (apps != null) {
+                android.graphics.drawable.Drawable icon = apps.get(i).icon;
+                if (icon != null) {
+                    icon.setBounds(0, 0, dp(44), dp(44));
+                    row.setCompoundDrawables(icon, null, null, null);
+                    row.setCompoundDrawablePadding(dp(18));
+                }
+            }
+        }
+        action(panel, "Отмена", true, v -> dialog.dismiss());
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        dialog.setContentView(scroll);
+        dialog.show();
+        dialog.getWindow().setLayout(Math.min(dp(560), getResources().getDisplayMetrics().widthPixels), -2);
     }
 
     private void list() {
@@ -43,21 +108,31 @@ public final class WidgetActivity extends Activity {
         page();
         try { cards = WidgetSpec.parse(MusicProvider.widgets(this)); }
         catch (Exception e) { message("Ошибка чтения виджетов"); finish(); return; }
-        page.addView(button("＋ Создать виджет", () -> edit(new WidgetSpec())));
+        action(side, "＋ Создать виджет", true, v -> edit(new WidgetSpec()));
+        action(side, "‹   Настройки", false, v -> finish());
+        line(page, "Мои виджеты", 32, ink, true);
+        line(page, cards.isEmpty() ? "Создайте первую карточку из элементов каталога."
+                : "Нажмите на название, чтобы изменить карточку.", 20, muted, false);
         for (WidgetSpec card : cards.values()) {
             LinearLayout row = new LinearLayout(this);
-            page.addView(row);
-            row.addView(button(card.name, () -> edit(card)), new LinearLayout.LayoutParams(0,-2,1));
-            row.addView(button("Дублировать", () -> {
+            row.setBaselineAligned(false);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(12);
+            page.addView(row, params);
+            row.addView(button(card.name, true, () -> edit(card)), new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams copy = new LinearLayout.LayoutParams(-2, -1);
+            copy.setMargins(dp(8), 0, dp(8), 0);
+            row.addView(button("Дублировать", false, () -> {
                 card.id = new WidgetSpec().id;
                 card.name += " · копия";
                 edit(card);
-            }));
-            row.addView(button("Удалить", () -> new AlertDialog.Builder(this)
-                    .setMessage("Удалить «" + card.name + "»?").setNegativeButton("Отмена", null)
-                    .setPositiveButton("Удалить", (d,i) -> { cards.remove(card.id); save(); }).show()));
+            }), copy);
+            row.addView(button("Удалить", false, () ->
+                    choice("Удалить «" + card.name + "»?", new String[]{"Удалить"}, i -> {
+                        cards.remove(card.id);
+                        save();
+                    })));
         }
-        page.addView(button("Назад", this::finish));
     }
 
     private void message(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
@@ -74,18 +149,22 @@ public final class WidgetActivity extends Activity {
         draft = card;
         moving = null;
         page();
-        name = new EditText(this);
-        name.setSingleLine();
+        line(page, "Название виджета", 26, ink, true);
+        name = field(card.name);
         name.setHint("Название виджета");
-        name.setText(card.name);
+
         page.addView(name);
         grid = new GridLayout(this);
-        int width = Math.min(getResources().getDisplayMetrics().widthPixels - 80, CardFrame.dp(this, 682));
+        grid.setBackground(CardFrame.background(this, tint, muted));
+        grid.setPadding(dp(6), dp(6), dp(6), dp(6));
+        int available = getResources().getConfiguration().screenWidthDp;
+        int width = dp(Math.min(682, available - Math.min(330, available / 3) - 64));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(width, width*330/682);
+        size.topMargin = dp(20);
         size.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(grid, size);
         draw();
-        page.addView(button("Сохранить", () -> {
+        action(side, "Сохранить", true, v -> {
             card.name = name.getText().toString().trim();
             if (card.name.isEmpty() || card.blocks.isEmpty()) { message("Задайте название и добавьте элемент"); return; }
             try {
@@ -93,8 +172,9 @@ public final class WidgetActivity extends Activity {
                 cards.put(card.id, card);
                 save();
             } catch (Exception e) { message("Ошибка чтения виджетов"); }
-        }));
-        page.addView(button("Отмена", this::list));
+        });
+        action(side, "Отмена", false, v -> list());
+        line(side, "Выберите свободную ячейку или нажмите на элемент для настройки.", 18, muted, false);
     }
 
     private void draw() {
@@ -103,11 +183,15 @@ public final class WidgetActivity extends Activity {
         for (int i = 0; i < 8; i++) {
             int pos = i;
             if (draft.blocks.stream().noneMatch(b -> b != moving && b.covers(pos)))
-                grid.addView(button("＋", () -> select(pos)), WidgetGrid.slot(i,1,1));
+                grid.addView(button("＋", false, () -> select(pos)), WidgetGrid.slot(i,1,1));
         }
         for (Block b : draft.blocks) if (b != moving) {
             String title = b.kind.title + (b.label.isEmpty() || b.kind.title.equals(b.label) ? "" : "\n" + b.label);
-            grid.addView(button(title, () -> options(b)), WidgetGrid.slot(b.pos,b.width,b.height));
+            TextView tile = button(title, true, () -> options(b));
+            tile.setBackground(CardFrame.background(this, surface, accent));
+            tile.setMaxLines(3);
+            tile.setAutoSizeTextTypeUniformWithConfiguration(11, 21, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            grid.addView(tile, WidgetGrid.slot(b.pos,b.width,b.height));
         }
     }
 
@@ -120,38 +204,85 @@ public final class WidgetActivity extends Activity {
             draw();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Каталог")
-                .setItems(new String[]{"Дворники","Климат"}, (d,i) -> catalog(pos, i == 0)).show();
+        Category[] categories = Category.values();
+        choice("Каталог", Arrays.stream(categories).map(c -> c.title).toArray(String[]::new),
+                i -> catalog(pos, categories[i]));
     }
 
-    private void catalog(int pos, boolean wipers) {
+    private void catalog(int pos, Category category) {
+        if (category == Category.APPS) {
+            pickApp(new Block(Kind.shortcut, pos));
+            return;
+        }
         List<Kind> kinds = new ArrayList<>();
-        for (Kind k : Kind.values()) if (k.wiper() == wipers) kinds.add(k);
+        for (Kind k : Kind.values()) if (k.category == category) kinds.add(k);
         String[] items = kinds.stream().map(k -> k.title + "   " + k.min + "×1").toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle(wipers ? "Дворники" : "Климат").setItems(items, (d,i) -> {
+        choice(category.title, items, i -> {
             Block b = new Block(kinds.get(i), pos);
             if (!draft.fits(b)) { message("Выберите свободное место от левой границы элемента"); return; }
             draft.blocks.add(b);
             draw();
-        }).show();
+        });
+    }
+
+    private void pickApp(Block block) {
+        Dialog loading = new Dialog(this);
+        loading.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = column();
+        panel.setBackgroundColor(bg);
+        line(panel, "Загрузка приложений…", 20, ink, false);
+        loading.setContentView(panel);
+        loading.show();
+        AppShortcuts.loader.execute(() -> {
+            try {
+                List<AppShortcuts> apps = AppShortcuts.installed(getApplicationContext());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    if (apps.isEmpty()) { message("Нет доступных приложений"); return; }
+                    String[] labels = apps.stream().map(a -> a.label).toArray(String[]::new);
+                    choice("Ярлыки приложений", labels, index -> {
+                        if (!draft.fits(block)) { message("Ячейка занята"); return; }
+                        AppShortcuts app = apps.get(index);
+                        block.component = app.component.flattenToString();
+                        block.label = app.label;
+                        if (!draft.blocks.contains(block)) draft.blocks.add(block);
+                        draw();
+                    }, null, apps);
+                });
+            } catch (RuntimeException unavailable) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    message("Не удалось получить список приложений");
+                });
+            }
+        });
     }
 
     private void options(Block b) {
-        new AlertDialog.Builder(this).setTitle(b.kind.title)
-                .setItems(new String[]{"Подпись","Размер","Переместить","Удалить"}, (d,i) -> {
-                    if (i == 0) {
-                        EditText input = new EditText(this);
-                        input.setSingleLine();
-                        input.setText(b.label);
-                        new AlertDialog.Builder(this).setTitle("Подпись").setView(input)
-                                .setPositiveButton("Готово", (a,j) -> { b.label = input.getText().toString().trim(); draw(); }).show();
-                    } else if (i == 1) resize(b);
-                    else {
-                        if (i == 2) { moving = b; message("Выберите левую верхнюю ячейку"); }
-                        else draft.blocks.remove(b);
-                        draw();
-                    }
-                }).show();
+        String[] actions = b.kind == Kind.shortcut
+                ? new String[]{"Подпись", "Размер", "Переместить", "Удалить", "Выбрать приложение"}
+                : new String[]{"Подпись", "Размер", "Переместить", "Удалить"};
+        choice(b.kind.title, actions, i -> {
+            if (i == 0) {
+                EditText input = field(b.label);
+                choice("Подпись", new String[]{"Готово"}, ignored -> {
+                    b.label = input.getText().toString().trim();
+                    draw();
+                }, input, null);
+            } else if (i == 4) {
+                pickApp(b);
+            } else if (i == 1) {
+                resize(b);
+            } else {
+                if (i == 2) {
+                    moving = b;
+                    message("Выберите левую верхнюю ячейку");
+                } else draft.blocks.remove(b);
+                draw();
+            }
+        });
     }
 
     private void resize(Block b) {
@@ -162,12 +293,12 @@ public final class WidgetActivity extends Activity {
                 if (draft.fits(b)) sizes.add(b.width + "×" + b.height);
         b.width = w;
         b.height = h;
-        new AlertDialog.Builder(this).setTitle("Размер").setItems(sizes.toArray(new String[0]), (d,i) -> {
+        choice("Размер", sizes.toArray(new String[0]), i -> {
             String[] size = sizes.get(i).split("×");
             b.width = Integer.parseInt(size[0]);
             b.height = Integer.parseInt(size[1]);
             draw();
-        }).show();
+        });
     }
 
     @Override public void onBackPressed() {

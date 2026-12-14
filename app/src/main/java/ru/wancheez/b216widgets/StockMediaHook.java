@@ -16,7 +16,7 @@ final class StockMediaHook {
             Field field = wrapper.getDeclaredField("sessionWhiteList");
             field.setAccessible(true);
 
-            // B216 creates a new wrapper per collection. Its listener reads this field after construction.
+            // B216 creates a new wrapper per collection. Its handler builds the wake list later.
             XposedBridge.hookMethod(constructor, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable()) return;
@@ -33,6 +33,19 @@ final class StockMediaHook {
                                 + " -> " + extended.length);
                     } catch (IllegalAccessException | RuntimeException failure) {
                         XposedBridge.log("B216StockMedia: update failed: " + failure);
+                    }
+                    // Keep the existing session listener working even if the wake API changes.
+                    try {
+                        Field sessions = wrapper.getDeclaredField("sessionPKGs");
+                        sessions.setAccessible(true);
+                        Class<?> other = loader.loadClass("com.tinnove.mediacenter.cards.enums.PKG$OTHER");
+                        Object[] original = (Object[]) sessions.get(param.thisObject);
+                        Object[] extended = MediaPackages.extendSessions(original, other);
+                        if (original != extended) sessions.set(param.thisObject, extended);
+                        XposedBridge.log("B216StockMedia: sessionPKGs " + original.length
+                                + " -> " + extended.length);
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                        XposedBridge.log("B216StockMedia: wake list unchanged: " + failure);
                     }
                 }
             });

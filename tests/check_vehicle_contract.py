@@ -27,7 +27,26 @@ def require(descriptor, name, signature):
     checks += 1
 
 
+properties = "Lcom/openos/virtualcar/VirtualCarPropertyManager;"
+listener = "Lcom/openos/virtualcar/VirtualCarPropertyCallBack;"
+require(properties, "getValue", "(II)Ljava/lang/Object;")
+for method in ("register", "unRegister"):
+    require(properties, method, "([I" + listener + ")V")
+require(listener, "onCallBack", "(Lcom/openos/virtualcar/entity/VirtualCarValue;)V")
+assert "INTERFACE" in cls(listener)
+
 vehicle = "Lcom/wt/vehiclecenter/"
+energy = vehicle + "vehiclesetting/energy/"
+ev = cls(energy + "views/JourneyEvSubView;")
+formatter = energy + "JourneyDataFormatUtil;"
+for method in ("getDistanceValue", "getJourneySpeedValueText", "getReevElectricValue", "setJourneyTimeValue"):
+    require(formatter, method, "(I)Ljava/lang/String;")
+    assert formatter + "." + method + ":" in ev
+# JourneyEvSubView also uses the shared electric formatter whose name mentions REEV.
+format_code = cls(formatter)
+assert "#float 0.1" in format_code and "#int 200" in format_code and "electricCalValue" in format_code
+assert "getThisElectric:" in ev and "getThisEnergyDistance:" in ev
+
 binding = vehicle + "vehiclesetting/databinding/ViewholderTitleContentLayoutBinding;"
 require(binding, "inflate", "(Landroid/view/LayoutInflater;)" + binding)
 require(vehicle + "vehiclesetting/carbody/views/RainWipersSubView;", "<init>", "(" + binding + ")V")

@@ -42,7 +42,8 @@ final class WiperMaintenanceView extends FrameLayout {
         stock.setAlpha(0f);
         stock.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         stock.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        stock.addView(source, new LayoutParams(-1, -2));
+        // Preserve the native row's measuring space even in a one-column tile.
+        stock.addView(source, new LayoutParams(dp(320), -2));
         addView(stock, 0, new LayoutParams(-1, -1));
     }
 

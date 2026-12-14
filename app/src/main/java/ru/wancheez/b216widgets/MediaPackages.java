@@ -34,4 +34,27 @@ final class MediaPackages {
         }
         return packages.size() == original.length ? original : packages.toArray(new String[0]);
     }
+
+    // fillAwakePkgList matches both package and source type. Keep the OEM array's
+    // runtime component type and every original entry, including native variants.
+    static Object[] extendSessions(Object[] original, Class<?> other) throws ReflectiveOperationException {
+        Class<?> pkg = original.getClass().getComponentType();
+        java.lang.reflect.Method name = pkg.getMethod("getPackageName");
+        java.lang.reflect.Method type = pkg.getMethod("getSourceType");
+        java.lang.reflect.Constructor<?> create = other.getConstructor(String.class);
+        List<Object> result = new ArrayList<>(Arrays.asList(original));
+        for (String id : ADDITIONS) {
+            Object candidate = create.newInstance(id);
+            Object sourceType = type.invoke(candidate);
+            boolean present = false;
+            for (Object entry : result) {
+                if (id.equals(name.invoke(entry)) && sourceType.equals(type.invoke(entry))) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) result.add(candidate);
+        }
+        return result.size() == original.length ? original : result.toArray(original);
+    }
 }
