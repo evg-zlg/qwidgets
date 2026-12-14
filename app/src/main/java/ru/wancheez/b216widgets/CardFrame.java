@@ -37,9 +37,13 @@ final class CardFrame extends FrameLayout {
     static GradientDrawable background(Context context, int fill, int border) {
         GradientDrawable panel = new GradientDrawable();
         panel.setColor(fill);
-        panel.setCornerRadius(dimension(context, "card_background_radius", 16));
+        panel.setCornerRadius(radius(context));
         panel.setStroke(dp(context, 1), border);
         return panel;
+    }
+
+    static int radius(Context context) {
+        return dimension(context, "card_background_radius", 16);
     }
 
     static int dp(Context context, int value) {

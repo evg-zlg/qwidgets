@@ -15,7 +15,13 @@ final class VehicleReadings {
         DISTANCE(4, 0x3140053E, 0, 5_000),
         DURATION(8, 0x31400516, 0, 15_000),
         SPEED(16, 0x31400515, 13, 5_000),
-        CONSUMPTION(32, 0x3140053A, 0, 5_000);
+        CONSUMPTION(32, 0x3140053A, 0, 5_000),
+        SOC(64, 0x3140057F, 0, 15_000),
+        RANGE(128, 0x314006C4, 0, 15_000),
+        ODOMETER(256, 0x31600204, 0, 30_000),
+        OUTSIDE(512, 0x38600112, 2, 30_000),
+        PM_IN(1024, 0x38400117, 1, 10_000),
+        PM_OUT(2048, 0x38400117, 2, 10_000);
 
         final int bit, property, area, pollMs;
 
@@ -27,11 +33,15 @@ final class VehicleReadings {
         }
 
         double decode(Object raw) {
-            if (this == CABIN) return CabinReading.decode(raw);
+            if (this == CABIN || this == OUTSIDE) return CabinReading.decode(raw);
             if (!(raw instanceof Number)) return Double.NaN;
             double n = ((Number) raw).doubleValue();
+            if (this == ODOMETER) return n >= 0 && n <= 999999 ? n : Double.NaN;
             if (n < 0 || n != (int) n) return Double.NaN;
             switch (this) {
+                case SOC: return n <= 100 ? n : Double.NaN;
+                case RANGE: return n < 2047 ? n : Double.NaN;
+                case PM_IN: case PM_OUT: return n < 1023 ? n : Double.NaN;
                 case RAIN: return n <= 13 ? n : Double.NaN;
                 case DISTANCE: return n <= 9999 ? n : Double.NaN;
                 case DURATION: return n < 1023 * 60 ? n : Double.NaN;
@@ -52,7 +62,10 @@ final class VehicleReadings {
             int n = (int) value;
             // Keep the wire values unchanged. Apply JourneyEvSubView's scaling only here.
             switch (this) {
-                case CABIN: return Math.round(value) + " °C";
+                case SOC: return n + " %";
+                case RANGE: case ODOMETER: return n + " км";
+                case PM_IN: case PM_OUT: return n + " мкг/м³";
+                case OUTSIDE: case CABIN: return Math.round(value) + " °C";
                 case RAIN: return n + " / 13";
                 case DISTANCE: return String.format(Locale.ROOT, "%.1f км", n / 10.0);
                 case DURATION: return String.format(Locale.ROOT, "%02d:%02d", n / 60, n % 60);

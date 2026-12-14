@@ -36,6 +36,11 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     private final int touchSlop;
     private float downX, downY;
     private boolean tapPending;
+    private boolean paused, frameReady;
+    // Reserve room for a full visible 4×2 grid within the host's 16-session limit.
+    private static final java.util.ArrayDeque<NativeSurfaceCard> hidden = new java.util.ArrayDeque<>();
+    private final Runnable expire = this::stop;
+    private final Runnable frameTimeout = () -> reconnect("Нет изображения");
     private final Handler main = new Handler(Looper.getMainLooper());
     private final String target;
     private IBinder remote;
@@ -60,7 +65,8 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         super(context);
         this.preview = preview;
         this.block = block;
-        target = block.equals("service") || block.equals("sensitivity") ? NativeControls.VEHICLE : NativeControls.CLIMATE;
+        target = block.equals("service") || block.equals("sensitivity") || block.equals("leavingLock")
+                ? NativeControls.VEHICLE : NativeControls.CLIMATE;
         setClipToOutline(true);
         status = new TextView(context);
         if (block.isEmpty()) updateTheme(null);
@@ -100,7 +106,8 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
             }
             @Override public void onViewDetachedFromWindow(View view) {
                 alive = false;
-                stop();
+                visible = false;
+                hideCard();
             }
         });
     }
@@ -137,7 +144,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
 
     private boolean handleSurfaceTouch(MotionEvent event) {
-        if (remote == null) return false;
+        if (remote == null || !frameReady || !visible) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             downX = event.getX();
@@ -175,7 +182,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         super.onVisibilityAggregated(visible);
         if (surface == null || preview) return;
         this.visible = visible;
-        if (!visible) { surface.setVisibility(INVISIBLE); stop(); }
+        if (!visible) { hideCard(); surface.setVisibility(INVISIBLE); }
         else {
             surface.setVisibility(VISIBLE);
             surface.post(restart);
@@ -187,13 +194,29 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
         width = w; height = h;
-        if (remote != null) command(NativeSurfaceHost.RESIZE);
+        if (remote != null && !paused) command(NativeSurfaceHost.RESIZE);
         else surface.post(this::startWhenMeasured);
     }
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
         width = 0;
         height = 0;
-        stop();
+        hideCard();
+    }
+
+    private void hideCard() {
+        if (preview || paused) return;
+        if (remote == null || block.isEmpty()) {
+            stop();
+            return;
+        }
+        // Frames and taps travel over Binder, independently of the local SurfaceView.
+        paused = true;
+        frameReady = tapPending = false;
+        main.removeCallbacks(frameTimeout);
+        command(NativeSurfaceHost.PAUSE);
+        hidden.addLast(this);
+        if (hidden.size() > 8) hidden.getFirst().stop();
+        main.postDelayed(expire, WidgetGrid.RETAIN_MS);
     }
 
     private boolean canConnect() {
@@ -202,7 +225,17 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
 
     private void startWhenMeasured() {
-        if (!canConnect() || started || incompatible) return;
+        if (!canConnect() || incompatible) return;
+        if (paused) {
+            hidden.remove(this);
+            main.removeCallbacks(expire);
+            paused = false;
+            command(NativeSurfaceHost.RESIZE);
+            command(NativeSurfaceHost.RESUME);
+            main.postDelayed(frameTimeout, 5000);
+            return;
+        }
+        if (started) return;
         started = true;
         NativeSurfaceHost.log("slot " + target + " " + width + "x" + height);
         int ticket = ++generation;
@@ -274,6 +307,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                             main.removeCallbacks(retry);
                             command(NativeSurfaceHost.RESIZE);
                             command(NativeSurfaceHost.THEME);
+                            if (!block.isEmpty()) main.postDelayed(frameTimeout, 5000);
                             if (block.isEmpty()) subscribeCabin();
                             NativeSurfaceHost.log("slot attached " + target);
 
@@ -283,7 +317,9 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                     if (code == NativeSurfaceHost.ARTWORK) {
                         Bitmap frame = data.readTypedObject(Bitmap.CREATOR);
                         main.post(() -> {
-                            if (callback == this && remote != null && frame != null) {
+                            if (callback == this && remote != null && !paused && frame != null) {
+                                main.removeCallbacks(frameTimeout);
+                                frameReady = true;
                                 artwork.setImageBitmap(frame);
                                 status.setVisibility(GONE);
                             }
@@ -384,6 +420,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         main.postDelayed(retry, attempts * 1200L);
     }
     private void fail(String text) {
+        artwork.setImageDrawable(null);
         surface.setAlpha(0f);
         status.setText(text);
         status.setVisibility(VISIBLE);
@@ -439,16 +476,22 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
 
     private void stop() {
+        hidden.remove(this);
+        main.removeCallbacks(expire);
+        main.removeCallbacks(frameTimeout);
+        paused = frameReady = false;
         generation++;
         main.removeCallbacks(retry);
         main.removeCallbacks(restart);
         callback = null;
         tapPending = false;
         releaseSession();
-        artwork.setImageDrawable(null);
+        if (block.isEmpty()) artwork.setImageDrawable(null);
         surface.setAlpha(0f);
-        status.setText("Подключение…");
-        status.setVisibility(VISIBLE);
+        if (!incompatible && artwork.getDrawable() == null) {
+            status.setText("Подключение…");
+            status.setVisibility(VISIBLE);
+        }
         started = false;
         attempts = 0;
         if (bound && service != null) try { getContext().unbindService(service); } catch (RuntimeException ignored) { }

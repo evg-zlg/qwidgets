@@ -11,13 +11,14 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
-final class WiperMaintenanceView extends FrameLayout {
-    private static final String LABEL = "Обслуживание щёток";
+final class VehicleSwitchView extends FrameLayout {
+    private final boolean leavingLock;
     private final Track track;
     private ClimateTheme theme = ClimateTheme.NIGHT;
 
-    WiperMaintenanceView(Context context) {
+    VehicleSwitchView(Context context, boolean leavingLock) {
         super(context);
+        this.leavingLock = leavingLock;
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(6), 0, 0);
@@ -56,7 +57,8 @@ final class WiperMaintenanceView extends FrameLayout {
         if (java.util.Objects.equals(track.confirmed, confirmed) && track.isEnabled() == enabled) return;
         track.confirmed = confirmed;
         track.setEnabled(enabled);
-        track.setContentDescription(LABEL + ", " + track.status());
+        String label = leavingLock ? WidgetSpec.Kind.leavingLock.title : WidgetSpec.Kind.service.title;
+        track.setContentDescription(label + ", " + track.status());
         track.invalidate();
     }
 
@@ -112,7 +114,19 @@ final class WiperMaintenanceView extends FrameLayout {
             float x = on ? width - offset : offset;
             paint.setColor(on ? accent : theme.text);
             canvas.drawCircle(x, center, radius, paint);
-            drawWindshield(canvas, x, center, radius * .62f);
+            if (leavingLock) drawLock(canvas, x, center, radius * .48f, on);
+            else drawWindshield(canvas, x, center, radius * .62f);
+        }
+
+        private void drawLock(Canvas canvas, float x, float y, float size, boolean locked) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(theme == ClimateTheme.DAY ? 0xffffffff : 0xff142132);
+            paint.setStrokeWidth(dp(2));
+            canvas.drawRoundRect(x - size, y, x + size, y + size, size / 5, size / 5, paint);
+            float left = x - size * .6f, right = x + size * .6f;
+            canvas.drawArc(left, y - size, right, y + size * .2f, 180, 180, false, paint);
+            canvas.drawLine(left, y - size * .4f, left, y, paint);
+            if (locked) canvas.drawLine(right, y - size * .4f, right, y, paint);
         }
 
         private void drawWindshield(Canvas canvas, float x, float y, float size) {

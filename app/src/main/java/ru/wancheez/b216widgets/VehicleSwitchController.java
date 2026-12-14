@@ -11,10 +11,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Keeps the painted track tied to service readback and routes input through VehSwitch. */
-final class WiperMaintenanceController implements AutoCloseable {
-    private static final String ALIAS = "vc_alias_wiper_maintenance_mode";
+final class VehicleSwitchController implements AutoCloseable {
+    private final String alias;
+    private final boolean leavingLock;
     private static final long POLL_MS = 500, FRESH_MS = 1500, CONFIRM_MS = 3200;
-    private final WiperMaintenanceView footer;
+    private final VehicleSwitchView footer;
     private final Object subview, viewModel, model;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService reader = Executors.newSingleThreadExecutor();
@@ -23,11 +24,13 @@ final class WiperMaintenanceController implements AutoCloseable {
     private int generation;
     private boolean closed;
 
-    WiperMaintenanceController(WiperMaintenanceView footer, Object subview, Object viewModel) {
+    VehicleSwitchController(VehicleSwitchView footer, Object subview, Object viewModel, boolean leavingLock) {
+        this.leavingLock = leavingLock;
+        alias = leavingLock ? "vc_alias_smart_leaving_lock" : "vc_alias_wiper_maintenance_mode";
         this.footer = footer;
         this.subview = subview;
         this.viewModel = viewModel;
-        model = XposedHelpers.getObjectField(viewModel, "securityModel");
+        model = XposedHelpers.getObjectField(viewModel, leavingLock ? "model" : "securityModel");
         footer.onToggle(this::toggle);
         main.post(this::read);
         main.post(this::refresh);
@@ -39,9 +42,9 @@ final class WiperMaintenanceController implements AutoCloseable {
         reader.execute(() -> {
             Boolean value = null;
             try {
-                value = WiperState.decode(XposedHelpers.callMethod(model, "getVirtualCarValue", ALIAS, null));
+                value = WiperState.decode(XposedHelpers.callMethod(model, "getVirtualCarValue", alias, null));
             } catch (Throwable failure) {
-                NativeSurfaceHost.log("wiper maintenance read: " + failure.getClass().getSimpleName());
+                NativeSurfaceHost.log(alias + " read: " + failure.getClass().getSimpleName());
             }
             Boolean result = value;
             main.post(() -> {
@@ -62,20 +65,25 @@ final class WiperMaintenanceController implements AutoCloseable {
 
     private CompoundButton availableSwitch() {
         try {
-            View title = (View) XposedHelpers.getObjectField(subview, "wiperMaintenanceModeView");
+            View title = (View) XposedHelpers.getObjectField(subview,
+                    leavingLock ? "mLeavingLockSwitch" : "wiperMaintenanceModeView");
             if (title == null || !title.isShown() || !title.isEnabled()) return null;
-            // The stock observers can run independently. Require all live guards at the tap.
-            if (!Boolean.TRUE.equals(stockValue("isAccOn"))
-                    || !Integer.valueOf(4).equals(stockValue("getVehGear"))
-                    || !Integer.valueOf(0).equals(stockValue("getWiperWorkStatus"))
-                    || !Integer.valueOf(0).equals(stockValue("getExhibitionMode"))
-                    || Boolean.TRUE.equals(XposedHelpers.callMethod(subview, "isExhibitionMode"))) return null;
+            if (!leavingLock && !wiperMaintenanceAllowed()) return null;
             CompoundButton button = (CompoundButton) XposedHelpers.callMethod(title, "getSwitcher");
             return button != null && button.isShown() && button.isEnabled()
                     && button.getWidth() > 0 && button.getHeight() > 0 ? button : null;
         } catch (Throwable failure) {
             return null;
         }
+    }
+
+    // The stock observers can run independently. Require all live guards at the tap.
+    private boolean wiperMaintenanceAllowed() {
+        return Boolean.TRUE.equals(stockValue("isAccOn"))
+                && Integer.valueOf(4).equals(stockValue("getVehGear"))
+                && Integer.valueOf(0).equals(stockValue("getWiperWorkStatus"))
+                && Integer.valueOf(0).equals(stockValue("getExhibitionMode"))
+                && !Boolean.TRUE.equals(XposedHelpers.callMethod(subview, "isExhibitionMode"));
     }
 
     private boolean canToggle(CompoundButton button, long now) {

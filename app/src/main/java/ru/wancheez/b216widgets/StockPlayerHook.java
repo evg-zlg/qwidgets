@@ -32,7 +32,12 @@ final class StockPlayerHook {
     private final Class<?> continuation;
     private final Method context, flow, value, source;
     private final Field instance;
-    private StockPlayback playback;
+    private static StockPlayback playback;
+
+    static StockPlayback widgetPlayer(Context context) {
+        if (playback == null) playback = new StockPlayback(context);
+        return playback;
+    }
     private List<String> installed;
 
     static void install(ClassLoader loader) {
@@ -66,8 +71,7 @@ final class StockPlayerHook {
     }
 
     private StockPlayback player() throws ReflectiveOperationException {
-        if (playback == null) playback = new StockPlayback((Context) context.invoke(null));
-        return playback;
+        return playback != null ? playback : widgetPlayer((Context) context.invoke(null));
     }
 
     private List<String> available() throws ReflectiveOperationException {
@@ -109,8 +113,7 @@ final class StockPlayerHook {
                 android.app.Application.class), false, p -> {
             Context app = (Context) p.args[0];
             if (!"com.tinnove.launcher".equals(app.getPackageName())) return;
-            if (playback == null) playback = new StockPlayback(app);
-            playback.installStartup(() -> {
+            widgetPlayer(app).installStartup(() -> {
                 Object pkg = getPkg.invoke(currentSource());
                 if (empty.isInstance(pkg) || other.isInstance(pkg)) return true;
                 String id = (String) name.invoke(pkg);

@@ -6,7 +6,8 @@ import org.json.*;
 final class WidgetSpec {
     static final String PREFIX = "ru.wancheez.b216widgets.Widget_";
     enum Category {
-        WIPERS("Дворники"), CLIMATE("Климат"), APPS("Ярлыки приложений"), TRIP("Текущая поездка");
+        WIPERS("Дворники"), CLIMATE("Климат"), APPS("Ярлыки приложений"), TRIP("Текущая поездка"),
+        CAR("Автомобиль"), ELECTRIC("Электро"), MUSIC("Музыка"), CLOCK("Часы"), WEATHER("Погода");
         final String title;
         Category(String title) { this.title = title; }
     }
@@ -23,7 +24,30 @@ final class WidgetSpec {
         tripDistance("Пробег", Category.TRIP, VehicleReadings.Signal.DISTANCE),
         tripTime("Время в пути", Category.TRIP, VehicleReadings.Signal.DURATION),
         tripSpeed("Средняя скорость", Category.TRIP, VehicleReadings.Signal.SPEED),
-        tripConsumption("Средний расход", Category.TRIP, 2, VehicleReadings.Signal.CONSUMPTION);
+        tripConsumption("Средний расход", Category.TRIP, 2, VehicleReadings.Signal.CONSUMPTION),
+        battery("Батарея", Category.ELECTRIC, VehicleReadings.Signal.SOC),
+        batteryBar("Шкала батареи", Category.ELECTRIC, 2, VehicleReadings.Signal.SOC),
+        range("Запас хода", Category.ELECTRIC, VehicleReadings.Signal.RANGE),
+        odometer("Общий пробег", Category.ELECTRIC, VehicleReadings.Signal.ODOMETER),
+        outside("На улице", Category.CLIMATE, VehicleReadings.Signal.OUTSIDE),
+        setTemp("Температура водителя", Category.CLIMATE, 2, null),
+        fan("Вентилятор", Category.CLIMATE, 2, null),
+        ac("Кондиционер"), autoAir("Авто"), airPower("Питание климата"),
+        leavingLock("Автозакрытие при уходе", Category.CAR, 1, null),
+        pmInside("PM2.5 в салоне", Category.CLIMATE, VehicleReadings.Signal.PM_IN),
+        pmOutside("PM2.5 на улице", Category.CLIMATE, VehicleReadings.Signal.PM_OUT),
+        playPause("Пуск / пауза", Category.MUSIC, 1, null),
+        nextTrack("Следующий", Category.MUSIC, 1, null),
+        prevTrack("Предыдущий", Category.MUSIC, 1, null),
+        cover("Обложка", Category.MUSIC, 1, null),
+        track("Трек и исполнитель", Category.MUSIC, 2, null),
+        source("Источник", Category.MUSIC, 1, null),
+        clock("Часы", Category.CLOCK, 2, null),
+        date("Дата", Category.CLOCK, 1, null),
+        weekday("День недели", Category.CLOCK, 1, null),
+        weather("Погода", Category.WEATHER, 1, null),
+        forecast("Прогноз по дням", Category.WEATHER, 4, null),
+        hourly("Прогноз по часам", Category.WEATHER, 4, null);
 
         final String title;
         final Category category;
@@ -100,7 +124,9 @@ final class WidgetSpec {
             JSONArray items = obj.getJSONArray("items");
             for (int j = 0; j < items.length(); j++) {
                 JSONObject item = items.getJSONObject(j);
-                Block b = new Block(Kind.valueOf(item.getString("type")), item.getInt("pos"));
+                String type = item.getString("type");
+                if ("wheelHeat".equals(type)) continue; // Removed block in early drafts.
+                Block b = new Block(Kind.valueOf(type), item.getInt("pos"));
                 b.label = item.getString("label");
                 if (b.kind == Kind.shortcut) b.component = item.optString("component", "");
                 b.width = item.getInt("w");

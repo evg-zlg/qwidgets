@@ -32,6 +32,7 @@ final class NativeSurfaceHost {
     static final String TOKEN = "ru.wancheez.b216widgets.SURFACE_V1";
     static final String PERMISSION = "android.permission.INTERNAL_SYSTEM_WINDOW";
     static final int READY = 1, ERROR = 2, RESIZE = 3, CLOSE = 4, TAP = 5, ARTWORK = 6, THEME = 7, CABIN = 8;
+    static final int PAUSE = 9, RESUME = 10;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<IBinder, Session> SESSIONS = new HashMap<>();
     static void log(String message) { XposedBridge.log("B216Native: " + message); }
@@ -96,7 +97,7 @@ final class NativeSurfaceHost {
         NativeControls controls;
         Bitmap renderBuffer, lastFrame;
         final Runnable drawFrame = this::drawArtwork;
-        boolean closed;
+        boolean closed, paused;
         Session(Context context, IBinder hostToken, IBinder callback, int width, int height, String block) throws Exception {
             this.context = context; this.callback = callback;
             launcherUid = context.getPackageManager().getApplicationInfo("com.tinnove.launcher", 0).uid;
@@ -133,6 +134,15 @@ final class NativeSurfaceHost {
             if (Binder.getCallingUid() != launcherUid) return false;
             data.enforceInterface(TOKEN);
             if (code == CLOSE) { MAIN.post(this::close); return true; }
+            if (code == PAUSE || code == RESUME) {
+                MAIN.post(() -> {
+                    if (closed) return;
+                    paused = code == PAUSE;
+                    stopArtwork();
+                    if (!paused) MAIN.post(drawFrame);
+                });
+                return true;
+            }
             if (code == CABIN) {
                 double value = data.readDouble();
                 MAIN.post(() -> {
@@ -160,7 +170,7 @@ final class NativeSurfaceHost {
             return false;
         }
         private void drawArtwork() {
-            if (closed || controls == null) return;
+            if (closed || paused || controls == null) return;
             int width = controls.root.getWidth(), height = controls.root.getHeight();
             try {
                 if (dimensions(width, height)) {

@@ -104,7 +104,7 @@ final class StockPlayback {
         }
     }
 
-    private String preferred() {
+    String preferred() {
         return options.choose(prefs.getString("last", null), available());
     }
 
@@ -122,7 +122,7 @@ final class StockPlayback {
         }
     }
 
-    private static boolean playing(MediaController session) {
+    static boolean playing(MediaController session) {
         PlaybackState state = session.getPlaybackState();
         return state != null && (state.getState() == PlaybackState.STATE_PLAYING
                 || state.getState() == PlaybackState.STATE_BUFFERING

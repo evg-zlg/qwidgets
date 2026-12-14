@@ -73,13 +73,6 @@ final class VehicleCardViews {
         return area;
     }
 
-    static WiperMaintenanceView wiperMaintenance(LinearLayout root) {
-        Context context = root.getContext();
-        WiperMaintenanceView footer = new WiperMaintenanceView(context);
-        root.addView(footer, new LinearLayout.LayoutParams(-1, -1));
-        return footer;
-    }
-
     static LinearLayout dials(Context context, Drawable windshield) {
         LinearLayout row = new LinearLayout(context);
         for (int i = 0; i < 5; i++) {

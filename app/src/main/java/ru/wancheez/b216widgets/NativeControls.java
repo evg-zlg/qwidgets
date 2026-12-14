@@ -34,7 +34,7 @@ final class NativeControls implements AutoCloseable {
 
     void applyTheme(boolean night) {
         int color = (night ? ClimateTheme.NIGHT : ClimateTheme.DAY).text;
-        if (serviceSwitch != null) serviceSwitch.applyTheme(night ? ClimateTheme.NIGHT : ClimateTheme.DAY);
+        if (switchView != null) switchView.applyTheme(night ? ClimateTheme.NIGHT : ClimateTheme.DAY);
         if (wiperDials != null) {
             for (int i = 0; i < wiperDials.getChildCount(); i++) {
                 FrameLayout hit = (FrameLayout) wiperDials.getChildAt(i);
@@ -54,9 +54,9 @@ final class NativeControls implements AutoCloseable {
         } catch (Exception failure) { NativeSurfaceHost.log("unsupported source: " + failure); return false; }
     }
     private final Handler main = new Handler(Looper.getMainLooper());
-    private StockSubview primary, maintenance;
-    private WiperMaintenanceController wiperMaintenance;
-    private WiperMaintenanceView serviceSwitch;
+    private StockSubview primary;
+    private VehicleSwitchController switchController;
+    private VehicleSwitchView switchView;
     private boolean closed;
     private LinearLayout wiperDials;
 
@@ -69,7 +69,7 @@ final class NativeControls implements AutoCloseable {
         try {
             if (!block.isEmpty()) root.setPadding(0,0,0,0);
             if (VEHICLE.equals(context.getPackageName())) {
-                if ("service".equals(block)) wiperMaintenance();
+                if ("service".equals(block) || "leavingLock".equals(block)) vehicleSwitch();
                 else if ("sensitivity".equals(block)) wipers();
                 else throw new IllegalArgumentException();
             } else comfort();
@@ -113,7 +113,13 @@ final class NativeControls implements AutoCloseable {
         String[][] descriptions = {{"Подогрев водительского сиденья", "Вентиляция водительского сиденья"},
                 {"Подогрев пассажирского сиденья", "Вентиляция пассажирского сиденья"},
                 {"Рециркуляция воздуха", "Обогрев заднего стекла"}};
-        if (!block.isEmpty()) {
+        if (isAirBlock()) {
+            groups.removeView(airOwner);
+            root.removeAllViews();
+            airOwner.removeAllViews();
+            root.addView(airOwner, new LinearLayout.LayoutParams(-1, -1));
+            airControl(air, airOwner);
+        } else if (!block.isEmpty()) {
             int index = WidgetSpec.controlIndex(block);
             FrameLayout owner = index < 4 ? seatsOwner : airOwner;
             FrameLayout cell = new FrameLayout(context);
@@ -147,6 +153,39 @@ final class NativeControls implements AutoCloseable {
         });
         NativeSurfaceHost.log("comfort: original six controls and presenters created");
     }
+    private boolean isAirBlock() {
+        return block.equals("ac") || block.equals("autoAir") || block.equals("airPower")
+                || block.equals("fan") || block.equals("setTemp");
+    }
+
+    private void airControl(Object air, FrameLayout owner) {
+        // Keep the original presenter, enabled state and click handlers on the front-air page.
+        switch (block) {
+            case "fan":
+                LinearLayout row = new LinearLayout(context);
+                owner.addView(row, new FrameLayout.LayoutParams(-1, -1));
+                for (String field : new String[]{"fivMinusFanSpeed", "ccbFanSpeedBar", "fivAddFanSpeed"}) {
+                    View part = fieldView(air, field);
+                    detach(part);
+                    int weight = field.equals("ccbFanSpeedBar") ? 3 : 1;
+                    if (part instanceof ImageView) ((ImageView)part).setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    row.addView(part, new LinearLayout.LayoutParams(0, -1, weight));
+                }
+                break;
+            case "setTemp":
+                View wheel = fieldView(air, "wplMainDriverTemp");
+                detach(wheel);
+                // The native wheel handles taps on the values above and below the selected one.
+                owner.addView(wheel, new FrameLayout.LayoutParams(-1, -1));
+                break;
+            default:
+                String field = block.equals("ac") ? "lavAc" : block.equals("autoAir") ? "lavAuto" : "lavFrontAirPower";
+                View button = fieldView(air, field);
+                if (button instanceof ImageView) ((ImageView)button).setScaleType(ImageView.ScaleType.FIT_CENTER);
+                move(button, owner);
+        }
+    }
+
     private void detachOriginalLayout(FrameLayout owner) {
         // Binding holds the auxiliaries needed by the native presenter. Leaving them detached
         // prevents its video/animation surfaces from appearing inside the widget.
@@ -160,8 +199,12 @@ final class NativeControls implements AutoCloseable {
         if (owner.getForeground() != null) owner.setForeground(null);
     }
 
-    private void move(View view, FrameLayout cell) {
+    private static void detach(View view) {
         if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+    }
+
+    private void move(View view, FrameLayout cell) {
+        detach(view);
         VehicleCardViews.placeComfort(view, cell);
     }
 
@@ -222,23 +265,33 @@ final class NativeControls implements AutoCloseable {
 
         NativeSurfaceHost.log("wipers: native RainWipersSubView, five original tabs created");
     }
-    private void wiperMaintenance() {
-        serviceSwitch = VehicleCardViews.wiperMaintenance(root);
+
+    private void vehicleSwitch() {
+        boolean lock = "leavingLock".equals(block);
+        switchView = new VehicleSwitchView(context, lock);
+        root.addView(switchView, new LinearLayout.LayoutParams(-1, -1));
         try {
-            String security = "com.wt.vehiclecenter.vehiclesetting.security.";
-            Object binding = binding("com.wt.vehiclecenter.vehiclesetting.databinding.ViewholderTitleContentLayoutBinding");
-            Object view = XposedHelpers.newInstance(loader.loadClass(security + "views.SecurityOtherView"), binding);
-            Object model = loader.loadClass(security + "viewmodels.SecurityViewModel").getConstructor().newInstance();
-            View source = (View) XposedHelpers.callMethod(binding, "getRoot");
-            serviceSwitch.addStockView(source);
-            maintenance = new StockSubview(view);
-            maintenance.start(model, "Q05WiperMaintenance", "Q05WipersCard");
-            wiperMaintenance = new WiperMaintenanceController(serviceSwitch, view, model);
+            attachSwitch(lock);
         } catch (Throwable failure) {
-            if (maintenance != null) maintenance.close();
-            maintenance = null;
-            NativeSurfaceHost.log("wiper maintenance unavailable: " + failure);
+            if (primary != null) primary.close();
+            primary = null;
+            NativeSurfaceHost.log(block + " switch unavailable: " + failure);
         }
+    }
+
+    private void attachSwitch(boolean lock) throws Exception {
+        String module = "com.wt.vehiclecenter.vehiclesetting." + (lock ? "carbody." : "security.");
+        Object binding = binding(lock ? "com.wt.vehiclecenter.common.databinding.FragmentViewholderCarmodelBinding"
+                : "com.wt.vehiclecenter.vehiclesetting.databinding.ViewholderTitleContentLayoutBinding");
+        Class<?> type = loader.loadClass(module + (lock ? "views.DoorAndWindowLockSubView" : "views.SecurityOtherView"));
+        Object view = XposedHelpers.newInstance(type, binding);
+        Object model = loader.loadClass(module + (lock ? "viewmodels.CarBodySeatAndWindowViewModel"
+                : "viewmodels.SecurityViewModel")).getConstructor().newInstance();
+        switchView.addStockView((View) XposedHelpers.callMethod(binding, "getRoot"));
+        primary = new StockSubview(view);
+        primary.start(model, lock ? "Q05LeavingLock" : "Q05WiperMaintenance",
+                lock ? "Q05LeavingLockCard" : "Q05WipersCard");
+        switchController = new VehicleSwitchController(switchView, view, model, lock);
     }
 
     private final class StockSubview implements AutoCloseable {
@@ -293,8 +346,7 @@ final class NativeControls implements AutoCloseable {
     }
     @SuppressWarnings("unchecked") @Override public void close() {
         closed = true; main.removeCallbacksAndMessages(null);
-        if (wiperMaintenance != null) wiperMaintenance.close();
-        if (maintenance != null) maintenance.close();
+        if (switchController != null) switchController.close();
         if (primary != null) primary.close();
         for (Object owner : owners) try {
             Object presenter = XposedHelpers.getObjectField(owner, "mPresenter");
