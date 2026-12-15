@@ -166,6 +166,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         this.visible = visible;
         if (!visible) { hideCard(); surface.setVisibility(INVISIBLE); }
         else {
+            restoreFrame();
             surface.setVisibility(VISIBLE);
             surface.post(restart);
         }
@@ -185,19 +186,36 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         hideCard();
     }
 
+    private Object cacheKey() {
+        if (!block.isEmpty()) return frameKey;
+        // A recycled holder can receive a new card instance. The two panels have different heights.
+        String slot = getParent() instanceof ComfortCard ? CardLayout.COMFORT : CardLayout.CLIMATE;
+        return slot + "/" + theme;
+    }
+
+    private void restoreFrame() {
+        if (incompatible || artwork.getDrawable() != null) return;
+        Bitmap last = WidgetCaches.images.remove(cacheKey());
+        if (last == null) return;
+        // A snapshot is visual only. ARTWORK enables taps after the host resumes.
+        artwork.setImageBitmap(last);
+        status.setVisibility(GONE);
+    }
+
     private void hideCard() {
         if (preview || paused) return;
-        if (!block.isEmpty() && artwork.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+        if (artwork.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
             Bitmap last = ((android.graphics.drawable.BitmapDrawable) artwork.getDrawable()).getBitmap();
-            WidgetCaches.images.put(frameKey, last);
+            WidgetCaches.images.put(cacheKey(), last);
             artwork.setImageDrawable(null);
         }
-        if (remote == null || block.isEmpty()) {
+        if (remote == null) {
             stop();
             return;
         }
         // Frames and taps travel over Binder, independently of the local SurfaceView.
         paused = true;
+        stopCabin();
         frameReady = tapPending = false;
         main.removeCallbacks(frameTimeout);
         command(NativeSurfaceHost.PAUSE);
@@ -217,20 +235,14 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
 
     private void startWhenMeasured() {
         if (!canConnect() || incompatible) return;
-        if (artwork.getDrawable() == null && !block.isEmpty()) {
-            Bitmap last = WidgetCaches.images.remove(frameKey);
-            if (last != null) {
-                artwork.setImageBitmap(last);
-                status.setVisibility(GONE);
-            } else {
-                status.setVisibility(VISIBLE);
-            }
-        }
+        restoreFrame();
+        if (artwork.getDrawable() == null) status.setVisibility(VISIBLE);
         if (paused) {
             hidden.remove(this);
             main.removeCallbacks(expire);
             paused = false;
             command(NativeSurfaceHost.RESIZE);
+            if (block.isEmpty()) subscribeCabin();
             command(NativeSurfaceHost.RESUME);
             main.postDelayed(frameTimeout, 5000);
             return;
@@ -304,7 +316,8 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                             main.removeCallbacks(retry);
                             command(NativeSurfaceHost.RESIZE);
                             command(NativeSurfaceHost.THEME);
-                            if (!block.isEmpty()) main.postDelayed(frameTimeout, 5000);
+                            main.removeCallbacks(frameTimeout);
+                            main.postDelayed(frameTimeout, 5000);
                             if (block.isEmpty()) subscribeCabin();
                             NativeSurfaceHost.log("slot attached " + target);
 
@@ -424,9 +437,9 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
     }
     private void subscribeCabin() {
         IBinder session = remote;
-        if (session == null || !visible || !alive || preview) return;
+        if (session == null || !visible || !alive || preview || unsubscribeCabin != null) return;
         unsubscribeCabin = VehicleFeed.subscribe(getContext(), VehicleReadings.Signal.CABIN, value -> {
-            if (remote != session || !alive || !visible) return;
+            if (remote != session || paused || !alive || !visible) return;
             cabin = value;
             command(NativeSurfaceHost.CABIN);
         });
@@ -459,11 +472,15 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         main.postDelayed(restart, delay);
     }
 
-    private void releaseSession() {
+    private void stopCabin() {
         if (unsubscribeCabin != null) {
             unsubscribeCabin.run();
             unsubscribeCabin = null;
         }
+    }
+
+    private void releaseSession() {
+        stopCabin();
         if (remote != null && remoteDeath != null) {
             try { remote.unlinkToDeath(remoteDeath, 0); } catch (java.util.NoSuchElementException ignored) { }
         }
@@ -483,7 +500,6 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         callback = null;
         tapPending = false;
         releaseSession();
-        if (block.isEmpty()) artwork.setImageDrawable(null);
         surface.setAlpha(0f);
         if (!incompatible && artwork.getDrawable() == null) {
             status.setText("Подключение…");
