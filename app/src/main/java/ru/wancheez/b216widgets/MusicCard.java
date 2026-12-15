@@ -2,19 +2,22 @@ package ru.wancheez.b216widgets;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
 import ru.wancheez.b216widgets.WidgetSpec.Kind;
 
 /** Legacy media panel backed by the same session and player selection as the grid. */
 final class MusicCard extends LinearLayout {
     private static final String EFFECTS = "com.autopai.smart.sound.effect";
     private final boolean preview;
+    private final ArrayList<TextView> labels = new ArrayList<>();
+    private final ArrayList<View> buttons = new ArrayList<>();
+    private View play;
 
     MusicCard(Context context, boolean preview) {
         super(context);
@@ -22,18 +25,11 @@ final class MusicCard extends LinearLayout {
         WidgetCaches.install(context);
         setOrientation(VERTICAL);
         setPadding(dp(24), dp(18), dp(24), dp(20));
-        GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xeb26364f, 0xee172337, 0xf0121d2f});
-        backdrop.setCornerRadius(CardFrame.radius(context));
-        backdrop.setStroke(dp(1), 0x695c7497);
-        setBackground(backdrop);
-        setClipToOutline(true);
-
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
         addView(header, new LayoutParams(-1, 0, 1));
         LinearLayout cover = cell(Kind.cover, "");
-        cover.setBackground(CardFrame.background(context, 0x263d577d, 0x447d9bca));
+        buttons.add(cover);
         cover.setClipToOutline(true);
         header.addView(cover, new LayoutParams(dp(126), dp(126)));
         LinearLayout captions = new LinearLayout(context);
@@ -41,7 +37,7 @@ final class MusicCard extends LinearLayout {
         captions.setOrientation(VERTICAL);
         header.addView(captions, new LayoutParams(0, -1, 1));
         LinearLayout source = cell(Kind.source, "Выбрать плеер");
-        source.setBackground(CardFrame.background(context, 0x55344964, 0x557d9bca));
+        buttons.add(source);
         captions.addView(source, new LayoutParams(dp(230), dp(52)));
         captions.addView(cell(Kind.track, "Трек и исполнитель"), new LayoutParams(-1, 0, 1));
         if (!preview) {
@@ -60,7 +56,7 @@ final class MusicCard extends LinearLayout {
         LinearLayout eq = new LinearLayout(context);
         TextView title = new TextView(context);
         WidgetGrid.styleText(title, "Эквалайзер");
-        title.setTextColor(0xfff6f8ff);
+        labels.add(title);
         title.setPadding(dp(8), 0, dp(8), 0);
         eq.addView(title, new LayoutParams(-1, -1));
         if (!preview) eq.setOnClickListener(v -> openEqualizer());
@@ -82,7 +78,7 @@ final class MusicCard extends LinearLayout {
         }
         if (child instanceof TextView) {
             TextView label = (TextView) child;
-            label.setTextColor(kind == Kind.source ? 0xffc7dafa : 0xfff6f8ff);
+            labels.add(label);
             if (kind == Kind.track) label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         }
         cell.addView(child, new LayoutParams(-1, -1));
@@ -90,10 +86,19 @@ final class MusicCard extends LinearLayout {
     }
 
     private void addButton(LinearLayout row, View button, float weight, boolean accent) {
-        button.setBackground(CardFrame.background(getContext(), accent ? 0xff466997 : 0x99344964, 0x667d9bca));
+        buttons.add(button);
+        if (accent) play = button;
         LayoutParams params = new LayoutParams(0, -1, weight);
         if (row.getChildCount() > 0) params.leftMargin = dp(12);
         row.addView(button, params);
+    }
+
+    void applySkin(CardSkin skin) {
+        for (TextView label : labels) label.setTextColor(skin.text);
+        for (View button : buttons) {
+            int fill = button == play ? skin.accent : skin.button;
+            button.setBackground(CardFrame.background(getContext(), fill, skin.outline));
+        }
     }
 
     private void openEqualizer() {

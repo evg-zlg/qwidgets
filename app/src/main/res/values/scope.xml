@@ -1,6 +1,7 @@
 <resources>
     <string-array name="xposed_scope">
         <item>com.tinnove.launcher</item>
+        <item>com.tinnove.systemservice</item>
         <item>com.wt.airconditioner</item>
         <item>com.wt.vehiclecenter</item>
     </string-array>

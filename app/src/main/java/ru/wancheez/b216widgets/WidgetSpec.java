@@ -74,6 +74,7 @@ final class WidgetSpec {
     static final class Block {
         final Kind kind;
         String label;
+        boolean showLabel = true;
         String component;
         int pos, width, height;
         Block(Kind kind, int pos) {
@@ -96,7 +97,8 @@ final class WidgetSpec {
         for (int i = 0; i < blocks.size(); i++) {
             Block a = blocks.get(i), b = other.blocks.get(i);
             if (a.kind != b.kind || a.pos != b.pos || a.width != b.width || a.height != b.height
-                    || !a.label.equals(b.label) || !Objects.equals(a.component, b.component)) return false;
+                    || a.showLabel != b.showLabel || !a.label.equals(b.label)
+                    || !Objects.equals(a.component, b.component)) return false;
         }
         return true;
     }
@@ -113,8 +115,13 @@ final class WidgetSpec {
         JSONArray array = new JSONArray();
         for (WidgetSpec card : cards) {
             JSONArray items = new JSONArray();
-            for (Block b : card.blocks) items.put(new JSONObject().put("type", b.kind.name())
-                    .put("component", b.component).put("label", b.label).put("pos", b.pos).put("w", b.width).put("h", b.height));
+            for (Block b : card.blocks) {
+                // Older launchers already hide an empty label.
+                JSONObject item = new JSONObject().put("type", b.kind.name()).put("component", b.component)
+                        .put("label", b.showLabel ? b.label : "").put("pos", b.pos).put("w", b.width).put("h", b.height);
+                if (!b.showLabel) item.put("hiddenLabel", b.label);
+                items.put(item);
+            }
             array.put(new JSONObject().put("id", card.id).put("name", card.name).put("items", items));
         }
         return array.toString();
@@ -138,6 +145,8 @@ final class WidgetSpec {
                 if ("wheelHeat".equals(type)) continue; // Removed block in early drafts.
                 Block b = new Block(Kind.valueOf(type), item.getInt("pos"));
                 b.label = item.getString("label");
+                b.showLabel = !b.label.isEmpty();
+                if (!b.showLabel) b.label = item.optString("hiddenLabel", b.kind.title);
                 if (b.kind == Kind.shortcut) b.component = item.optString("component", "");
                 b.width = item.getInt("w");
                 b.height = item.getInt("h");

@@ -31,7 +31,6 @@ final class WidgetCaches implements ComponentCallbacks2 {
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 AppShortcuts.invalidate();
-                if (launcher) StockCardHook.clearPreviews();
             }
         }, filter, Context.RECEIVER_NOT_EXPORTED);
         installed = true;
@@ -39,8 +38,7 @@ final class WidgetCaches implements ComponentCallbacks2 {
 
     @Override public void onConfigurationChanged(Configuration config) {
         AppShortcuts.invalidate();
-        if (launcher) StockCardHook.clearPreviews();
-        if (launcher) WidgetGrid.skinChanged();
+        if (launcher) CardFrame.skinChanged();
     }
 
     @Override public void onTrimMemory(int level) {
@@ -51,7 +49,6 @@ final class WidgetCaches implements ComponentCallbacks2 {
         if (launcher) NativeSurfaceCard.releaseHidden();
         images.evictAll();
         AppShortcuts.invalidate();
-        if (launcher) StockCardHook.clearPreviews();
         CardSkin.clearCache();
     }
 }

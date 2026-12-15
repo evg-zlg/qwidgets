@@ -12,7 +12,6 @@ final class WidgetGrid extends GridLayout {
     static final long RETAIN_MS = 15_000;
     private final String id;
     private final boolean preview;
-    private final Handler main = new Handler(Looper.getMainLooper());
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private static final java.util.concurrent.ExecutorService reader =
             java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -20,18 +19,6 @@ final class WidgetGrid extends GridLayout {
     private static volatile Map<String, WidgetSpec> catalog = Collections.emptyMap();
     private static ContentObserver observer;
     private WidgetSpec rendered;
-    private CardSkin applied;
-    private static boolean checkedStartup;
-    private static Object pendingSkinManager;
-    private static final Runnable refreshSkin = () -> {
-        Object manager = pendingSkinManager;
-        pendingSkinManager = null;
-        CardSkin.clearCache();
-        for (WidgetGrid grid : new ArrayList<>(attached)) {
-            if (grid.isShown()) grid.applySkin(manager);
-        }
-    };
-
     // Seed from the launcher's existing catalog load. Scrolling never queries the provider.
     static synchronized Map<String, WidgetSpec> read(Context context) {
         Context app = context.getApplicationContext();
@@ -54,27 +41,16 @@ final class WidgetGrid extends GridLayout {
         return catalog;
     }
 
-    static void skinChanged() {
-        ui.removeCallbacks(refreshSkin);
-        ui.postDelayed(refreshSkin, 180);
-    }
-
     WidgetGrid(Context context, String id, boolean preview) {
         super(context);
         WidgetCaches.install(context);
         this.id = id;
         this.preview = preview;
-        int radius = CardFrame.radius(context);
-        setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
-            }
-        });
-        setClipToOutline(true);
         reload();
     }
 
     static void setup(GridLayout grid) {
+        inset(grid);
         grid.setColumnCount(4);
         grid.setRowCount(2);
         // Keep even empty tracks in the weighted grid.
@@ -85,6 +61,12 @@ final class WidgetGrid extends GridLayout {
         }
     }
 
+    private static void inset(GridLayout grid) {
+        // The outer cells also contribute their normal half-gap.
+        int padding = CardFrame.dp(grid.getContext(), 12);
+        grid.setPadding(padding, padding, padding, padding);
+    }
+
     static LayoutParams slot(int pos, int w, int h) {
         LayoutParams p = new LayoutParams(spec(pos/4, h, FILL), spec(pos%4, w, FILL));
         p.width = p.height = 0;
@@ -92,21 +74,8 @@ final class WidgetGrid extends GridLayout {
         return p;
     }
 
-    void theme(Object manager) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post(() -> theme(manager));
-            return;
-        }
-        if (manager != null) pendingSkinManager = manager;
-        if (isShown()) applySkin(manager);
-        skinChanged();
-    }
-
-    private void applySkin(Object manager) {
-        CardSkin colors = CardSkin.read(getContext(), manager);
-        if (colors.matches(applied)) return;
-        applied = colors;
-        setBackground(colors.background(getContext()));
+    void applySkin(CardSkin colors) {
+        inset(this);
         for (int i = 8; i < getChildCount(); i++) {
             LinearLayout cell = (LinearLayout)getChildAt(i);
             cell.setBackground(CardFrame.background(getContext(), colors.button, colors.outline));
@@ -121,6 +90,11 @@ final class WidgetGrid extends GridLayout {
     private TextView text(String value) {
         TextView t = new TextView(getContext());
         styleText(t, value);
+        // Let autosizing measure the actual cell width even for single-line captions.
+        t.setHorizontallyScrolling(false);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        int side = CardFrame.dp(getContext(), 8);
+        t.setPadding(side, 0, side, CardFrame.dp(getContext(), 6));
         return t;
     }
 
@@ -134,7 +108,6 @@ final class WidgetGrid extends GridLayout {
     private void reload() {
         WidgetSpec card = catalog.get(id);
         if (rendered == card || (card != null && card.sameLayout(rendered))) return;
-        applied = null;
         rendered = card;
         removeAllViews();
         setup(this);
@@ -152,10 +125,10 @@ final class WidgetGrid extends GridLayout {
             else if (b.kind.category == Category.MUSIC) content = MusicBlocks.create(cell, b.kind);
             else content = new NativeSurfaceCard(getContext(), false, b.kind.name());
             cell.addView(content, new LinearLayout.LayoutParams(-1,0,1));
-            if (!b.label.isEmpty() && (!preview || b.kind == Kind.shortcut || !b.label.equals(b.kind.title)))
-                cell.addView(text(b.label), new LinearLayout.LayoutParams(-1, CardFrame.dp(getContext(), 30)));
+            if (b.showLabel && (!preview || b.kind == Kind.shortcut || !b.label.equals(b.kind.title)))
+                cell.addView(text(b.label), new LinearLayout.LayoutParams(-1, CardFrame.dp(getContext(), 36)));
         }
-        applySkin(null);
+        if (getParent() != null) applySkin(CardSkin.read(getContext(), null));
     }
 
     private TextClock clock(Kind kind) {
@@ -236,31 +209,14 @@ final class WidgetGrid extends GridLayout {
         }
     }
 
-    @Override protected void onConfigurationChanged(android.content.res.Configuration config) {
-        super.onConfigurationChanged(config);
-        theme(null);
-    }
-
-    @Override public void onVisibilityAggregated(boolean visible) {
-        super.onVisibilityAggregated(visible);
-        if (!visible) return;
-        applySkin(null);
-        if (!checkedStartup) {
-            checkedStartup = true;
-            if (!ui.hasCallbacks(refreshSkin)) ui.postDelayed(refreshSkin, 400);
-        }
-    }
-
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached.add(this);
         reload();
-        applySkin(null);
     }
 
     @Override protected void onDetachedFromWindow() {
         attached.remove(this);
-        main.removeCallbacksAndMessages(null);
         super.onDetachedFromWindow();
     }
 }

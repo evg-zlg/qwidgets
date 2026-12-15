@@ -70,8 +70,7 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
                 ? NativeControls.VEHICLE : NativeControls.CLIMATE;
         setClipToOutline(true);
         status = new TextView(context);
-        if (block.isEmpty()) updateTheme(null);
-        else applyColors(ClimateTheme.choose(null, getResources().getConfiguration().uiMode));
+        applyColors(CardSkin.read(context, null).mode);
         status.setTextSize(16);
         status.setGravity(Gravity.CENTER);
         status.setText("Подключение…");
@@ -103,7 +102,6 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
                 alive = true;
-                updateTheme(null);
             }
             @Override public void onViewDetachedFromWindow(View view) {
                 alive = false;
@@ -113,21 +111,9 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
         });
     }
 
-    void updateTheme(Object manager) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post(() -> updateTheme(manager));
-            return;
-        }
-        // Embedded controls inherit the grid's palette across attach/configuration callbacks.
-        if (!block.isEmpty() && theme != null) return;
-        applyColors(ClimateTheme.read(getContext().getClassLoader(), manager,
-                getResources().getConfiguration().uiMode));
-    }
-
     void applyColors(ClimateTheme next) {
         if (next == theme) return;
         theme = next;
-        if (block.isEmpty()) setBackground(CardFrame.background(getContext(), theme.panel, theme.border));
         status.setTextColor(theme.status);
         if (preview) {
             if (sample != null) removeView(sample);
@@ -137,11 +123,6 @@ final class NativeSurfaceCard extends FrameLayout implements SurfaceHolder.Callb
             command(NativeSurfaceHost.THEME);
             NativeSurfaceHost.log("climate theme " + theme);
         }
-    }
-
-    @Override protected void onConfigurationChanged(android.content.res.Configuration config) {
-        super.onConfigurationChanged(config);
-        updateTheme(null);
     }
 
     private boolean handleSurfaceTouch(MotionEvent event) {

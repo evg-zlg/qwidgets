@@ -173,7 +173,6 @@ public final class WidgetActivity extends QWidgetsActivity {
         page.addView(name);
         grid = new GridLayout(this);
         grid.setBackground(CardFrame.background(this, tint, muted));
-        grid.setPadding(dp(6), dp(6), dp(6), dp(6));
         int available = getResources().getConfiguration().screenWidthDp;
         int width = dp(Math.min(682, available - Math.min(330, available / 3) - 64));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(width, width*330/682);
@@ -203,7 +202,11 @@ public final class WidgetActivity extends QWidgetsActivity {
                 grid.addView(button("＋", false, () -> select(pos)), WidgetGrid.slot(i,1,1));
         }
         for (Block b : draft.blocks) if (b != moving) {
-            String title = b.kind.title + (b.label.isEmpty() || b.kind.title.equals(b.label) ? "" : "\n" + b.label);
+            String title = b.kind.title;
+            if (!b.showLabel) {
+                if (b.kind == Kind.shortcut) title = b.label;
+                title += "\nБез подписи";
+            } else if (!b.kind.title.equals(b.label)) title += "\n" + b.label;
             TextView tile = button(title, true, () -> options(b));
             tile.setBackground(CardFrame.background(this, surface, accent));
             tile.setMaxLines(3);
@@ -278,22 +281,28 @@ public final class WidgetActivity extends QWidgetsActivity {
     }
 
     private void options(Block b) {
+        String toggle = b.showLabel ? "Скрыть подпись" : "Показать подпись";
         String[] actions = b.kind == Kind.shortcut
-                ? new String[]{"Подпись", "Размер", "Переместить", "Удалить", "Выбрать приложение"}
-                : new String[]{"Подпись", "Размер", "Переместить", "Удалить"};
+                ? new String[]{"Подпись", toggle, "Размер", "Переместить", "Удалить", "Выбрать приложение"}
+                : new String[]{"Подпись", toggle, "Размер", "Переместить", "Удалить"};
         choice(b.kind.title, actions, i -> {
             if (i == 0) {
                 EditText input = field(b.label);
-                choice("Подпись", new String[]{"Готово"}, ignored -> {
-                    b.label = input.getText().toString().trim();
+                choice("Подпись", new String[]{b.showLabel ? "Готово" : "Сохранить и показать"}, ignored -> {
+                    String label = input.getText().toString().trim();
+                    b.showLabel = !label.isEmpty();
+                    if (b.showLabel) b.label = label;
                     draw();
                 }, input, null);
-            } else if (i == 4) {
-                pickApp(b);
             } else if (i == 1) {
+                b.showLabel = !b.showLabel;
+                draw();
+            } else if (i == 2) {
                 resize(b);
+            } else if (i == 5) {
+                pickApp(b);
             } else {
-                if (i == 2) {
+                if (i == 3) {
                     moving = b;
                     message("Выберите левую верхнюю ячейку");
                 } else draft.blocks.remove(b);

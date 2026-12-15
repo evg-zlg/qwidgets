@@ -17,7 +17,7 @@ final class CardSkin {
     private final Drawable.ConstantState state;
     private final int generation;
     final ClimateTheme mode;
-    final int text, button, outline;
+    final int text, button, outline, accent;
 
     private CardSkin(Drawable background, ClimateTheme mode) {
         panel = background;
@@ -28,6 +28,7 @@ final class CardSkin {
         text = mode.text;
         // A light overlay keeps the launcher's artwork visible through the grid.
         button = mode == ClimateTheme.DAY ? 0x24ffffff : 0x18000000;
+        accent = mode == ClimateTheme.DAY ? 0x30395068 : 0x486da2cc;
         outline = mode == ClimateTheme.DAY ? 0x26395068 : 0x30c8d9e9;
     }
 

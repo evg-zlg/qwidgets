@@ -10,7 +10,6 @@ final class ComfortCard extends LinearLayout {
     private final NativeSurfaceCard climate, lock;
     private final TextView label;
     private final VehicleSwitchView sample;
-    private ClimateTheme theme;
 
     ComfortCard(Context context, boolean preview) {
         super(context);
@@ -30,33 +29,13 @@ final class ComfortCard extends LinearLayout {
         sample = preview ? new VehicleSwitchView(context, true) : null;
         lock = preview ? null : new NativeSurfaceCard(context, false, "leavingLock");
         row.addView(preview ? sample : lock, new LayoutParams(CardFrame.dp(context, 174), -1));
-        updateTheme(null);
     }
 
-    void updateTheme(Object manager) {
-        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            post(() -> updateTheme(manager));
-            return;
-        }
-        ClimateTheme next = ClimateTheme.read(getContext().getClassLoader(), manager,
-                getResources().getConfiguration().uiMode);
-        if (next == theme) return;
-        theme = next;
-        setBackground(CardFrame.background(getContext(), theme.panel, theme.border));
+    void applyColors(ClimateTheme theme) {
         climate.applyColors(theme);
         climate.setBackground(null);
         label.setTextColor(theme.text);
         if (lock != null) lock.applyColors(theme);
         else sample.applyTheme(theme);
-    }
-
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        updateTheme(null);
-    }
-
-    @Override protected void onConfigurationChanged(android.content.res.Configuration config) {
-        super.onConfigurationChanged(config);
-        updateTheme(null);
     }
 }

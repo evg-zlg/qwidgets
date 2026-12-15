@@ -149,10 +149,22 @@ public final class StockCardHook implements IXposedHookLoadPackage {
 
         XposedHelpers.findAndHookMethod(previewCache, "getPreviewCard", Context.class, String.class,
                 new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam param) throws Exception {
-                        if (ready && CardLayout.custom((String) param.args[1])) {
-                            param.setResult(preview(param.thisObject, previewCard,
-                                    (Context) param.args[0], (String) param.args[1]));
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        String id = (String) param.args[1];
+                        if (!ready || !CardLayout.custom(id)) return;
+                        // B216 asks twice on first bind, then caches rootView(inflater, parent)
+                        // separately. Keep the same proxy for theme callbacks and the view.
+                        try {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> previews = (Map<String, Object>)
+                                    XposedHelpers.getObjectField(param.thisObject, "mPreviewCardEntities");
+                            Context context = (Context) param.args[0];
+                            param.setResult(previews.computeIfAbsent(id,
+                                    key -> cardView(previewCard, context, key)));
+                        } catch (RuntimeException | LinkageError failure) {
+                            // A null preview selects the adapter's stock cardResName fallback.
+                            param.setResult(null);
+                            XposedBridge.log("B216StockCard: preview fallback " + id + ": " + failure);
                         }
                     }
                 });
@@ -161,7 +173,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         try {
             XposedHelpers.findAndHookMethod(manager, "skinChangeCards", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    WidgetGrid.skinChanged();
+                    CardFrame.skinChanged();
                 }
             });
         } catch (RuntimeException | LinkageError unavailable) {
@@ -196,25 +208,25 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                             String id = (String) getId.invoke(card);
                             if (!CardLayout.custom(id)) nativeCards.put(id, card);
                         }
-                        // The catalog and visible deck may be deserialized separately. A hidden
-                        // navigation card must remain selectable in the add-card panel.
-                        for (Object card : cards) {
-                            if (Navigation.CARD.equals(getId.invoke(card))) {
-                                setDisplayed.invoke(card, nativeCards.containsKey(Navigation.CARD));
-                            }
-                        }
                         List<String> ids = new ArrayList<>(nativeCards.keySet());
                         String state = CardLayout.initialize(storage.getString(PLACEMENT, ""), ids);
                         if (!state.equals(storage.getString(PLACEMENT, "")))
                             storage.edit().putString(PLACEMENT, state).apply();
                         List<Object> restored = new ArrayList<>();
-                        for (String id : CardLayout.restore(state, ids)) {
+                        List<String> visible = CardLayout.restore(state, ids, custom.keySet());
+                        // The editor excludes every isDisplayed entry. Both OEM lists can
+                        // be deserialized separately and disagree after an interrupted edit.
+                        for (Object card : updated) {
+                            setDisplayed.invoke(card, visible.contains((String) getId.invoke(card)));
+                        }
+                        for (String id : visible) {
                             Object card = custom.containsKey(id) ? custom.get(id) : nativeCards.get(id);
                             if (card != null) { setDisplayed.invoke(card, true); restored.add(card); }
                         }
                         displayed.set(param.thisObject, restored);
                         catalog.set(param.thisObject, updated);
-                        XposedBridge.log("B216StockCard: catalog ready");
+                        XposedBridge.log("B216StockCard: catalog ready total=" + updated.size()
+                                + " custom=" + custom.size() + " displayed=" + restored.size());
                     }
                 } catch (Exception failure) {
                     XposedBridge.log("B216StockCard: restore failed: " + failure);
@@ -277,33 +289,6 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         return value;
     }
 
-    private static final java.util.Set<android.util.LruCache<String, Object>> previews =
-            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
-
-    static void clearPreviews() {
-        for (android.util.LruCache<String, Object> cache : previews) cache.evictAll();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Object preview(Object owner, Class<?> api, Context context, String id) throws Exception {
-        String key = "QWidgets.previews";
-        android.util.LruCache<String, Object> cache =
-                (android.util.LruCache<String, Object>) XposedHelpers.getAdditionalInstanceField(owner, key);
-        if (cache == null) {
-            cache = new android.util.LruCache<>(8);
-            XposedHelpers.setAdditionalInstanceField(owner, key, cache);
-            previews.add(cache);
-        }
-        Object card = cache.get(id);
-        if (card != null) {
-            android.view.View root = (android.view.View) api.getMethod("rootView").invoke(card);
-            if (root.getParent() == null && root.getContext() == context) return card;
-        }
-        card = cardView(api, context, id);
-        cache.put(id, card);
-        return card;
-    }
-
     private static Object cardView(Class<?> api, Context context, String id) {
         boolean preview = api.getName().endsWith("IServicePreviewCard");
         android.view.View content;
@@ -312,17 +297,14 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         else if (CardLayout.WEATHER.equals(id)) content = new WeatherCard(context, preview);
         else if (CardLayout.COMFORT.equals(id)) content = new ComfortCard(context, preview);
         else content = new WidgetGrid(context, id, preview);
-        android.view.View view = new CardFrame(content, preview);
+        CardFrame view = new CardFrame(content, preview);
         return Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "rootView": return view;
                         case "onSkinChange":
                         case "applyTheme":
-                            if (content instanceof NativeSurfaceCard)
-                                ((NativeSurfaceCard) content).updateTheme(args[0]);
-                            if (content instanceof ComfortCard) ((ComfortCard) content).updateTheme(args[0]);
-                            if (content instanceof WidgetGrid) ((WidgetGrid) content).theme(args[0]);
+                            view.theme(args[0]);
                             return null;
                         case "equals": return proxy == args[0];
                         case "hashCode": return System.identityHashCode(proxy);

@@ -88,7 +88,13 @@ required.add((compat + "session/MediaControllerCompat;", "getMediaController", "
 required.update((base + cls + ";", member, signature) for cls, member, signature in methods)
 area = "Lcom/tinnove/outgoingcard/sdk/business/ServiceAreaCard/"
 entity = "Lcom/tinnove/servicecard/CardEntity;"
+preview = "Lcom/tinnove/servicecard/IServicePreviewCard;"
+preview_cache = "Lcom/tinnove/servicearea/vertical/adapter/EditCardPreviewCache;"
 required.update({
+    (preview, "rootView", f"(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;){view}"),
+    (preview_cache, "getPreviewCard", f"(Landroid/content/Context;{string}){preview}"),
+    (preview_cache, "mPreviewCardEntities", "Ljava/util/HashMap;"),
+    (preview_cache, "mPreviewCardViews", "Ljava/util/HashMap;"),
     (entity, "getClassName", "()" + string),
     (entity, "getPriority", "()I"),
     (entity, "setDisplayed", "(Z)V"),

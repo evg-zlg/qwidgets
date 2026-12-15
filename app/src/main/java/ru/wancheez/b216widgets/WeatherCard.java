@@ -34,7 +34,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
-    private static final int WHITE = 0xfff6f8ff, MUTED = 0xffbac9e8;
+    private CardSkin skin;
+    private final TextView outdoorLabel, cabinLabel;
+    private final View separator, rule;
     private static final Locale RU = Locale.forLanguageTag("ru");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEE d MMM", RU);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,8 +63,7 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         this.preview = preview;
         WidgetCaches.install(context);
         if (!preview) setTag(WeatherCard.class);
-        setBackground(CardFrame.background(context));
-        setClipToOutline(true);
+        skin = CardSkin.read(context, null);
         sky = new Sky(context);
         addView(sky, new LayoutParams(-1, -1));
 
@@ -74,16 +75,12 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         panel.addView(header, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout heading = column();
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        title = text(28, WHITE, true);
+        title = text(28, skin.text, true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setSingleLine(true);
         heading.addView(title);
         toggle = row();
         toggle.setPadding(dp(4), dp(4), dp(4), dp(4));
-        GradientDrawable track = new GradientDrawable();
-        track.setCornerRadius(dp(20));
-        track.setColor(0x99152036);
-        toggle.setBackground(track);
         header.addView(toggle);
         today = tab(toggle, "Сегодня", false);
         week = tab(toggle, "Неделя", true);
@@ -91,40 +88,39 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         LinearLayout summary = row();
         summary.setGravity(Gravity.CENTER_VERTICAL);
         panel.addView(summary, new LinearLayout.LayoutParams(-1, 0, 1));
-        icon = text(52, WHITE, false);
+        icon = text(52, skin.text, false);
         icon.setGravity(Gravity.CENTER);
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         summary.addView(icon, new LinearLayout.LayoutParams(dp(86), -1));
         LinearLayout outdoor = column();
         summary.addView(outdoor, new LinearLayout.LayoutParams(-2, -2));
-        TextView outdoorLabel = text(18, MUTED, true);
+        outdoorLabel = text(18, skin.mode.status, true);
         outdoorLabel.setIncludeFontPadding(false);
         outdoorLabel.setText("На улице");
         outdoor.addView(outdoorLabel);
-        temperature = text(38, WHITE, true);
+        temperature = text(38, skin.text, true);
         temperature.setIncludeFontPadding(false);
         outdoor.addView(temperature);
-        weatherCondition = text(16, WHITE, true);
+        weatherCondition = text(16, skin.text, true);
         weatherCondition.setIncludeFontPadding(false);
         outdoor.addView(weatherCondition);
 
         LinearLayout interior = column();
         LinearLayout.LayoutParams interiorParams = new LinearLayout.LayoutParams(-2, -2);
-        View separator = new View(context);
-        separator.setBackgroundColor(0x667d9dd8);
+        separator = new View(context);
         LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(dp(1), dp(54));
         separatorParams.setMargins(dp(18), 0, dp(18), 0);
         summary.addView(separator, separatorParams);
         summary.addView(interior, interiorParams);
-        TextView cabinLabel = text(18, MUTED, true);
+        cabinLabel = text(18, skin.mode.status, true);
         cabinLabel.setIncludeFontPadding(false);
         cabinLabel.setText("В салоне");
         interior.addView(cabinLabel);
-        cabin = text(38, WHITE, true);
+        cabin = text(38, skin.text, true);
         cabin.setIncludeFontPadding(false);
         cabin.setText("—");
         interior.addView(cabin);
-        TextView baseline = text(16, WHITE, true);
+        TextView baseline = text(16, skin.text, true);
         baseline.setIncludeFontPadding(false);
         baseline.setText(" ");
         baseline.setVisibility(INVISIBLE);
@@ -133,15 +129,9 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         inlineToggle.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         summary.addView(inlineToggle, new LinearLayout.LayoutParams(0, -2, 1));
 
-        View rule = new View(context);
-        rule.setBackgroundColor(0x667d9dd8);
+        rule = new View(context);
         panel.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
         bottom = new FrameLayout(context);
-        GradientDrawable stripBackground = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xf1283e61, 0xff111e33});
-        stripBackground.setCornerRadius(dp(16));
-        stripBackground.setStroke(dp(1), 0x557ba6e2);
-        bottom.setBackground(stripBackground);
         panel.addView(bottom, new LinearLayout.LayoutParams(-1, dp(115)));
         strip = new ForecastStrip(context);
         strip.setHorizontalScrollBarEnabled(false);
@@ -150,10 +140,36 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         periods = row();
         strip.addView(periods, new HorizontalScrollView.LayoutParams(-2, -1));
         bottom.addView(strip, new LayoutParams(-1, -1));
-        status = text(16, MUTED, false);
+        status = text(16, skin.mode.status, false);
         status.setGravity(Gravity.CENTER_VERTICAL);
         bottom.addView(status, new LayoutParams(-1, -1));
         render(true);
+    }
+
+    void applySkin(CardSkin next) {
+        boolean recolor = skin.mode != next.mode;
+        skin = next;
+        toggle.setBackground(CardFrame.background(getContext(), skin.mode.button, skin.outline));
+        bottom.setBackground(CardFrame.background(getContext(), skin.button, skin.outline));
+        separator.setBackgroundColor(skin.outline);
+        rule.setBackgroundColor(skin.outline);
+        if (!recolor) return;
+        for (TextView label : new TextView[]{title, temperature, cabin, icon, weatherCondition})
+            label.setTextColor(skin.text);
+        for (TextView label : new TextView[]{status, outdoorLabel, cabinLabel})
+            label.setTextColor(skin.mode.status);
+        styleTab(today, !weekly);
+        styleTab(week, weekly);
+        // Keep the selected forecast and scroll position while the launcher swaps skins.
+        for (int i = 0; i < periods.getChildCount(); i++) {
+            View item = periods.getChildAt(i);
+            if (item instanceof LinearLayout) {
+                LinearLayout cell = (LinearLayout) item;
+                for (int j = 0; j < cell.getChildCount(); j++)
+                    ((TextView) cell.getChildAt(j)).setTextColor(skin.text);
+            } else item.setBackgroundColor(skin.outline);
+        }
+        sky.invalidate();
     }
 
     @Override protected void onAttachedToWindow() {
@@ -287,7 +303,7 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
     private void period(String label, int code, boolean day, String value) {
         if (periods.getChildCount() > 0) {
             View line = new View(getContext());
-            line.setBackgroundColor(0x667d9dd8);
+            line.setBackgroundColor(skin.outline);
             LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(dp(1), -1);
             divider.setMargins(0, dp(13), 0, dp(13));
             periods.addView(line, divider);
@@ -296,11 +312,11 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         cell.setGravity(Gravity.CENTER);
         cell.setPadding(dp(12), dp(8), dp(12), dp(8));
         periods.addView(cell, new LinearLayout.LayoutParams(dp(weekly ? 164 : 126), -1));
-        TextView time = text(18, WHITE, true);
+        TextView time = text(18, skin.text, true);
         time.setGravity(Gravity.CENTER);
         time.setText(label);
         cell.addView(time);
-        TextView detail = text(weekly ? 20 : 24, WHITE, true);
+        TextView detail = text(weekly ? 20 : 24, skin.text, true);
         detail.setGravity(Gravity.CENTER);
         detail.setText(symbol(code, day) + "  " + value);
         detail.setContentDescription(condition(code) + ", " + value);
@@ -322,7 +338,7 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
     }
 
     private TextView tab(LinearLayout parent, String label, boolean target) {
-        TextView button = text(18, WHITE, true);
+        TextView button = text(18, skin.text, true);
         button.setGravity(Gravity.CENTER);
         button.setText(label);
         button.setMinimumHeight(dp(50));
@@ -340,8 +356,8 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
     private void styleTab(TextView tab, boolean selected) {
         GradientDrawable button = new GradientDrawable();
         button.setCornerRadius(dp(16));
-        button.setColor(selected ? 0xff466997 : 0);
-        tab.setTextColor(selected ? WHITE : MUTED);
+        button.setColor(selected ? skin.accent : 0);
+        tab.setTextColor(selected ? skin.text : skin.mode.status);
         tab.setSelected(selected);
         tab.setBackground(button);
     }
@@ -428,7 +444,7 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         private static final long FRAME_MS = 50;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path bolt = new Path();
-        private Shader backdrop, shade;
+        private Shader backdrop;
         private final android.graphics.Rect tile = new android.graphics.Rect();
         private final android.graphics.RectF portrait = new android.graphics.RectF();
         private int lastScene = -1;
@@ -442,9 +458,6 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         @Override protected void onSizeChanged(int width, int height, int oldW, int oldH) {
             if (height <= 0) return;
             lastScene = -1;
-            shade = new LinearGradient(0, 0, width, 0,
-                    new int[]{0xca0a1325, 0x71111c33, 0x18121c2c},
-                    new float[]{0f, .48f, 1f}, Shader.TileMode.CLAMP);
             bolt.reset();
             bolt.moveTo(width * 0.84f, height * 0.18f);
             bolt.lineTo(width * 0.79f, height * 0.33f);
@@ -454,19 +467,19 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
 
         @Override protected void onDraw(Canvas canvas) {
             float width = getWidth(), height = getHeight();
-            if (width == 0 || height == 0) return;
-            int code = forecast == null ? 0 : forecast.code;
+            if (width == 0 || height == 0 || forecast == null) return;
+            int code = forecast.code;
             int phase = solarPhase();
             int scene = phase * 100 + code;
             if (scene != lastScene || backdrop == null) {
                 lastScene = scene;
                 backdrop = makeBackdrop(width, height, phase, code);
             }
+            // The city and sky tint the OEM panel. Keep precipitation at full contrast.
             paint.setShader(backdrop);
-            paint.setColor(WHITE);
-            canvas.drawRect(0, 0, width, height, paint);
+            paint.setAlpha(cityAtlas == null ? 56 : 20);
+            canvas.drawRect(0, 0, width, bottom.getTop(), paint);
             paint.setShader(null);
-            if (forecast == null) return;
 
             boolean animate = visible && isShown() && getGlobalVisibleRect(visibleRect)
                     && ValueAnimator.areAnimatorsEnabled();
@@ -485,8 +498,6 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
 
             int sceneIndex = sceneIndex(phase, code);
             drawCity(canvas, width, height, sceneIndex);
-            paint.setColor(0xff121f35);
-            canvas.drawRect(0, portrait.bottom, width, height, paint);
             float sceneryHeight = portrait.bottom;
             if (sceneIndex == 4) drawFog(canvas, width, sceneryHeight);
             if (snow(code)) {
@@ -596,7 +607,7 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
         }
 
         private void drawCity(Canvas canvas, float width, float height, int scene) {
-            float scenicHeight = Math.min(height, bottom.getTop() + dp(12));
+            float scenicHeight = Math.min(height, bottom.getTop());
             portrait.set(0, 0, width, scenicHeight);
             if (cityAtlas != null) {
                 int w = cityAtlas.getWidth() / 3;
@@ -606,10 +617,8 @@ final class WeatherCard extends FrameLayout implements WeatherFeed.Listener {
                 int cropHeight = Math.max(1, Math.min(h - 2, Math.round(w * scenicHeight / width)));
                 tile.set(x + 1, y + h - 1 - cropHeight, x + w - 1, y + h - 1);
                 paint.setFilterBitmap(true);
+                paint.setAlpha(skin.mode == ClimateTheme.DAY ? 58 : 70);
                 canvas.drawBitmap(cityAtlas, tile, portrait, paint);
-                paint.setShader(shade);
-                canvas.drawRect(portrait, paint);
-                paint.setShader(null);
             }
         }
 

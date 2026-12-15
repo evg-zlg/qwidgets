@@ -65,6 +65,13 @@ final class CardLayout {
         return new Saved(placements.length() == 0 ? json : nativeCards.toString(), placements.toString());
     }
 
+    static List<String> restore(String state, List<String> stock, Set<String> available) {
+        List<String> visible = restore(state, stock);
+        // Ignore deleted widgets without rewriting placement on a transient provider failure.
+        visible.removeIf(id -> custom(id) && !available.contains(id));
+        return visible;
+    }
+
     static List<String> restore(String state, List<String> stock) {
         List<String> result = new ArrayList<>();
         try {

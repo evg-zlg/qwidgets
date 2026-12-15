@@ -71,10 +71,37 @@ public final class CardLayoutTest {
         WidgetSpec restored = WidgetSpec.parse(encoded).get(two.id);
         check(shortcut.component.equals(restored.blocks.get(0).component), "launcher component");
         check(shortcut.label.equals(restored.blocks.get(0).label), "shortcut label");
+        check(restored.blocks.get(0).showLabel, "legacy visible label");
+        shortcut.showLabel = false;
+        check(!two.sameLayout(restored), "label toggle invalidates cached grid");
+        String hiddenJson = WidgetSpec.encode(List.of(two));
+        WidgetSpec noCaption = WidgetSpec.parse(hiddenJson).get(two.id);
+        check(!noCaption.blocks.get(0).showLabel && noCaption.blocks.get(1).showLabel, "visibility per block");
+        check(noCaption.sameLayout(two), "hidden caption survives reload");
+        noCaption.blocks.get(0).showLabel = true;
+        check(noCaption.sameLayout(restored), "restore original caption");
+        JSONArray oldCards = new JSONArray(hiddenJson);
+        JSONObject oldBlock = oldCards.getJSONObject(0).getJSONArray("items").getJSONObject(0);
+        check(oldBlock.getString("label").isEmpty(), "older launchers hide caption");
+        oldBlock.remove("hiddenLabel");
+        WidgetSpec.Block blank = WidgetSpec.parse(oldCards.toString()).get(two.id).blocks.get(0);
+        check(!blank.showLabel && blank.label.equals(blank.kind.title), "legacy blank label remains hidden");
         check(restored.blocks.get(4).kind.signal == VehicleReadings.Signal.CONSUMPTION, "EV trip");
         List<String> mixed = List.of(one.id, two.id, "a", CLIMATE, "c");
         CardLayout.Saved custom = CardLayout.save(json(mixed));
         check(CardLayout.restore(custom.state, List.of("a","c")).equals(mixed), "two widgets");
+        List<String> nativeIds = List.of("a", "c");
+        java.util.Set<String> available = new java.util.HashSet<>(List.of(one.id, two.id, CLIMATE,
+                CardLayout.MUSIC, CardLayout.COMFORT, CardLayout.WEATHER));
+        check(CardLayout.restore(custom.state, nativeIds, available).equals(mixed), "two saved cards after upgrade");
+        available.remove(two.id);
+        List<String> afterDelete = CardLayout.restore(custom.state, nativeIds, available);
+        check(afterDelete.equals(List.of(one.id, "a", CLIMATE, "c")), "deleted card ignored");
+        List<String> catalog = new ArrayList<>(STOCK);
+        catalog.addAll(available);
+        catalog.removeAll(afterDelete);
+        check(catalog.size() == 4 && catalog.containsAll(List.of(Navigation.CARD, CardLayout.MUSIC,
+                CardLayout.COMFORT, CardLayout.WEATHER)), "hidden OEM and presets stay selectable");
         check(!custom.nativeCards.contains(WidgetSpec.PREFIX), "native only");
         check(WiperState.canToggle(true, null, true, 100, 1500), "confirmed");
         check(!WiperState.canToggle(true, false, true, 100, 1500), "pending");

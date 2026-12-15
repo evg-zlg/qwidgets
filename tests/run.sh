@@ -6,9 +6,10 @@ tools=${B216_BUILD_TOOLS:-build/tools/android-14}
 platform=${ANDROID_JAR:-build/tools/android-34/android.jar}
 mkdir -p build/tests
 javac --release 11 -cp "$json:$platform" -d build/tests \
-    app/src/main/java/ru/wancheez/b216widgets/{StableRelease,CardLayout,WidgetSpec,WiperState,CabinReading,VehicleReadings,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
-    tests/{VehicleReadingsTest,StableReleaseTest,CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
+    app/src/main/java/ru/wancheez/b216widgets/{ClusterMediaFilter,StableRelease,CardLayout,WidgetSpec,WiperState,CabinReading,VehicleReadings,ClimateTheme,Navigation,MediaPackages,MusicOptions,Autoplay,SkipPress,WeatherForecast,WeatherCities,StockWeatherData}.java \
+    tests/{ClusterMediaTest,VehicleReadingsTest,StableReleaseTest,CardLayoutTest,ClimateThemeTest,NavigationTest,MediaPackagesTest,AutoplayTest,StockWeatherTest}.java
 java -ea -cp "build/tests:$json" ru.wancheez.b216widgets.StableReleaseTest
+java -ea -cp "build/tests:$json" ru.wancheez.b216widgets.ClusterMediaTest
 java -cp "build/tests:$json" ru.wancheez.b216widgets.CardLayoutTest
 java -ea -cp build/tests ru.wancheez.b216widgets.VehicleReadingsTest
 java -cp build/tests ru.wancheez.b216widgets.MediaPackagesTest
@@ -25,6 +26,14 @@ unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes3
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes4.dex > build/tests/navigation.dex
 unzip -p Q05-B216-dump/dump/apk/com.tinnove.launcher/WT_NewLauncher.apk classes.dex > build/tests/compat.dex
 "$tools/dexdump" build/tests/compat.dex build/tests/launcher.dex build/tests/navigation.dex | python3 tests/check_launcher_contract.py
+
+service=Q05-B216-dump/Music-B216/WT_SystemService.apk
+if [[ -f "$service" ]]; then
+    unzip -p "$service" classes2.dex > build/tests/cluster.dex
+    "$tools/dexdump" build/tests/cluster.dex | python3 tests/check_cluster_contract.py
+else
+    echo "Skipping cluster DEX check (missing $service)"
+fi
 
 # Both the launcher and the B216 theme package must expose the weather card base layer.
 for apk in Q05-B216-dump/dump/apk/{com.tinnove.launcher/WT_NewLauncher,com.autopai.theme.restheme/WT_ThemeResourcesTheme}.apk; do
