@@ -89,8 +89,16 @@ required.update((base + cls + ";", member, signature) for cls, member, signature
 area = "Lcom/tinnove/outgoingcard/sdk/business/ServiceAreaCard/"
 entity = "Lcom/tinnove/servicecard/CardEntity;"
 preview = "Lcom/tinnove/servicecard/IServicePreviewCard;"
+manager = "Lcom/tinnove/servicearea/DynamicManager;"
 preview_cache = "Lcom/tinnove/servicearea/vertical/adapter/EditCardPreviewCache;"
 required.update({
+    (manager, "isDynamicEdit", "Z"),
+    (manager, "mAllCards", "Ljava/util/List;"),
+    (manager, "mDisplayCards", "Ljava/util/List;"),
+    (manager, "mServiceCardMap", "Ljava/util/Map;"),
+    (manager, "loadCardMap", "()V"),
+    (manager, "updateCards", "()V"),
+    (manager, "cancelEdit", "()V"),
     (preview, "rootView", f"(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;){view}"),
     (preview_cache, "getPreviewCard", f"(Landroid/content/Context;{string}){preview}"),
     (preview_cache, "mPreviewCardEntities", "Ljava/util/HashMap;"),

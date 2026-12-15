@@ -18,6 +18,7 @@ final class WidgetGrid extends GridLayout {
     private static final Set<WidgetGrid> attached = Collections.newSetFromMap(new WeakHashMap<>());
     private static volatile Map<String, WidgetSpec> catalog = Collections.emptyMap();
     private static ContentObserver observer;
+    static java.util.function.Consumer<Map<String, WidgetSpec>> onChange = WidgetGrid::publish;
     private WidgetSpec rendered;
     // Seed from the launcher's existing catalog load. Scrolling never queries the provider.
     static synchronized Map<String, WidgetSpec> read(Context context) {
@@ -26,19 +27,28 @@ final class WidgetGrid extends GridLayout {
             observer = new ContentObserver(ui) {
                 @Override public void onChange(boolean self) {
                     reader.execute(() -> {
-                        read(app);
-                        ui.post(() -> {
-                            for (WidgetGrid grid : new ArrayList<>(attached)) grid.reload();
-                        });
+                        Map<String, WidgetSpec> next = query(app);
+                        if (next != null) ui.post(() -> WidgetGrid.onChange.accept(next));
                     });
                 }
             };
             app.getContentResolver().registerContentObserver(MusicProvider.WIDGETS, false, observer);
         }
-        try (Cursor cursor = app.getContentResolver().query(MusicProvider.WIDGETS, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) catalog = WidgetSpec.parse(cursor.getString(0));
-        } catch (Exception e) { NativeSurfaceHost.log("widget catalog: " + e); }
+        Map<String, WidgetSpec> next = query(app);
+        if (next != null) catalog = next;
         return catalog;
+    }
+
+    private static Map<String, WidgetSpec> query(Context app) {
+        try (Cursor cursor = app.getContentResolver().query(MusicProvider.WIDGETS, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return WidgetSpec.parse(cursor.getString(0));
+        } catch (Exception e) { NativeSurfaceHost.log("widget catalog: " + e); }
+        return null; // A provider error must never look like deleting all widgets.
+    }
+
+    static void publish(Map<String, WidgetSpec> next) {
+        catalog = next;
+        for (WidgetGrid grid : new ArrayList<>(attached)) grid.reload();
     }
 
     WidgetGrid(Context context, String id, boolean preview) {

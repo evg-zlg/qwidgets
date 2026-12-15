@@ -180,6 +180,23 @@ public final class StockCardHook implements IXposedHookLoadPackage {
             XposedBridge.log("B216StockCard: skin refresh hook unavailable");
         }
 
+        WidgetCatalog live = new WidgetCatalog(manager, entity, parseCards, getId, setDisplayed,
+                catalog, displayed, cache);
+        WidgetGrid.onChange = next -> {
+            live.queue(next);
+            refresh(live, null, false);
+        };
+        XposedHelpers.findAndHookMethod(manager, "updateCards", new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                refresh(live, param.thisObject, true);
+            }
+        });
+        XposedHelpers.findAndHookMethod(manager, "cancelEdit", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                refresh(live, param.thisObject, false);
+            }
+        });
+
         XposedHelpers.findAndHookMethod(manager, "loadCardMap", new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 loading.set(true);
@@ -191,7 +208,9 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                     List<?> cards = (List<?>) catalog.get(param.thisObject);
                     if (cards == null) return;
                     Map<String, Object> custom = new java.util.LinkedHashMap<>();
-                    List<?> entries = (List<?>) parseCards.invoke(null, cardJson((Context) getContext.invoke(null)), entity);
+                    Map<String, WidgetSpec> widgets = WidgetGrid.read((Context) getContext.invoke(null));
+                    Map<String, String> names = WidgetCatalog.labels(widgets);
+                    List<?> entries = (List<?>) parseCards.invoke(null, cardJson(names), entity);
                     for (Object entry : entries) custom.put((String) getId.invoke(entry), entry);
                     List<Object> updated = new ArrayList<>(custom.values());
                     for (Object card : cards) {
@@ -225,6 +244,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                         }
                         displayed.set(param.thisObject, restored);
                         catalog.set(param.thisObject, updated);
+                        live.loaded(param.thisObject, names);
                         XposedBridge.log("B216StockCard: catalog ready total=" + updated.size()
                                 + " custom=" + custom.size() + " displayed=" + restored.size());
                     }
@@ -237,31 +257,23 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         });
     }
 
-    static String cardJson(Context context) throws Exception {
-        JSONArray result = new JSONArray();
-        Map<String,String> labels = new java.util.LinkedHashMap<>();
+    private static void refresh(WidgetCatalog live, Object caller, boolean alreadyUpdating) {
+        try {
+            Map<String, WidgetSpec> next = live.flush(caller, alreadyUpdating);
+            if (next != null) WidgetGrid.publish(next);
+        } catch (Exception failure) {
+            XposedBridge.log("B216StockCard: catalog refresh failed: " + failure);
+        }
+    }
+
+    private static String cardJson(Map<String, String> widgets) throws Exception {
+        Map<String, String> labels = new java.util.LinkedHashMap<>();
         labels.put(CardLayout.CLIMATE, "Климат");
         labels.put(CardLayout.MUSIC, "Музыка QWidgets");
         labels.put(CardLayout.WEATHER, "Погода QWidgets");
         labels.put(CardLayout.COMFORT, "Комфорт QWidgets");
-        for (WidgetSpec widget : WidgetGrid.read(context).values()) labels.put(widget.id, widget.name);
-        for (String id : labels.keySet()) {
-            JSONObject card = new JSONObject();
-            card.put("className", id);
-            card.put("verticalClassName", id);
-            card.put("previewClassName", id);
-            card.put("packageName", LAUNCHER);
-            card.put("isDefault", false);
-            card.put("isDisplayed", false);
-            card.put("priority", 1);
-            card.put("cardResName", "ic_card_weather");
-            card.put("verticalCardResName", "");
-            card.put("cardShowType", "SDK");
-            card.put("cardName", labels.get(id));
-            card.put("type", "SMALL");
-            result.put(card);
-        }
-        return result.toString();
+        labels.putAll(widgets);
+        return WidgetCatalog.json(labels);
     }
 
     static Object withoutModuleCards(Object value, Method getId) throws Exception {

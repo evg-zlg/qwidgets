@@ -157,7 +157,7 @@ public final class WidgetActivity extends QWidgetsActivity {
     private void save() {
         try {
             MusicProvider.saveWidgets(this, WidgetSpec.encode(cards.values()));
-            message("Каталог карточек обновится после перезапуска лаунчера");
+            message("Изменения сохранены");
             list();
         } catch (Exception e) { message("Ошибка сохранения"); }
     }
