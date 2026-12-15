@@ -64,7 +64,8 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                             if (param.args[0] == null) return;
                             android.view.View item = (android.view.View)
                                     XposedHelpers.getObjectField(param.args[0], "itemView");
-                            if (item != null && item.findViewWithTag(NativeSurfaceCard.class) != null) {
+                            if (item != null && (item.findViewWithTag(NativeSurfaceCard.class) != null
+                                    || item.findViewWithTag(WeatherCard.class) != null)) {
                                 param.setResult(null);
                             }
                         }
@@ -228,6 +229,9 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         JSONArray result = new JSONArray();
         Map<String,String> labels = new java.util.LinkedHashMap<>();
         labels.put(CardLayout.CLIMATE, "Климат");
+        labels.put(CardLayout.MUSIC, "Музыка QWidgets");
+        labels.put(CardLayout.WEATHER, "Погода QWidgets");
+        labels.put(CardLayout.COMFORT, "Комфорт QWidgets");
         for (WidgetSpec widget : WidgetGrid.read(context).values()) labels.put(widget.id, widget.name);
         for (String id : labels.keySet()) {
             JSONObject card = new JSONObject();
@@ -304,6 +308,9 @@ public final class StockCardHook implements IXposedHookLoadPackage {
         boolean preview = api.getName().endsWith("IServicePreviewCard");
         android.view.View content;
         if (CardLayout.CLIMATE.equals(id)) content = new NativeSurfaceCard(context, preview);
+        else if (CardLayout.MUSIC.equals(id)) content = new MusicCard(context, preview);
+        else if (CardLayout.WEATHER.equals(id)) content = new WeatherCard(context, preview);
+        else if (CardLayout.COMFORT.equals(id)) content = new ComfortCard(context, preview);
         else content = new WidgetGrid(context, id, preview);
         android.view.View view = new CardFrame(content, preview);
         return Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api},
@@ -314,6 +321,7 @@ public final class StockCardHook implements IXposedHookLoadPackage {
                         case "applyTheme":
                             if (content instanceof NativeSurfaceCard)
                                 ((NativeSurfaceCard) content).updateTheme(args[0]);
+                            if (content instanceof ComfortCard) ((ComfortCard) content).updateTheme(args[0]);
                             if (content instanceof WidgetGrid) ((WidgetGrid) content).theme(args[0]);
                             return null;
                         case "equals": return proxy == args[0];

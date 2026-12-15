@@ -17,6 +17,12 @@ public final class CardLayoutTest {
         all.add(CLIMATE);
         check(CardLayout.restore(initial, STOCK).equals(all), "default cards");
         permutations(new ArrayList<>(), all);
+        List<String> deck = List.of(CardLayout.MUSIC, "a", CardLayout.COMFORT, CardLayout.WEATHER,
+                Navigation.CARD, CLIMATE, "c");
+        CardLayout.Saved combined = CardLayout.save(json(deck));
+        check(new JSONArray(combined.nativeCards).similar(new JSONArray(json(STOCK))), "stock cards only");
+        check(CardLayout.restore(combined.state, STOCK).equals(deck), "independent preset positions");
+        check(CardLayout.initialize(initial, STOCK).equals(initial), "preserve pre-existing layout");
 
         CardLayout.Saved saved = CardLayout.save(json(Arrays.asList("a", CLIMATE, Navigation.CARD, "c")));
         String restarted = CardLayout.initialize(saved.state, STOCK);

@@ -1,7 +1,6 @@
 package ru.wancheez.b216widgets;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -12,10 +11,13 @@ import org.json.JSONObject;
 /** The launcher stores only native cards. Our list contains visible cards in display order. */
 final class CardLayout {
     static final String CLIMATE = "ru.wancheez.b216widgets.ClimateCard";
-    static final String[] IDS = {CLIMATE};
+    static final String MUSIC = "ru.wancheez.b216widgets.MusicCard";
+    static final String WEATHER = "ru.wancheez.b216widgets.WeatherCard";
+    static final String COMFORT = "ru.wancheez.b216widgets.ComfortCard";
+    private static final Set<String> IDS = Set.of(CLIMATE, MUSIC, WEATHER, COMFORT);
 
     static boolean custom(String id) {
-        return id != null && (id.startsWith(WidgetSpec.PREFIX) || Arrays.asList(IDS).contains(id));
+        return id != null && (id.startsWith(WidgetSpec.PREFIX) || IDS.contains(id));
     }
 
     static final class Saved {
@@ -31,7 +33,7 @@ final class CardLayout {
     static String initialize(String state, List<String> stock) throws JSONException {
         if (!state.isEmpty()) return state;
         JSONArray defaults = new JSONArray();
-        for (String id : IDS) defaults.put(placement(id, stock.size(), stock));
+        defaults.put(placement(CLIMATE, stock.size(), stock));
         return defaults.toString();
     }
 

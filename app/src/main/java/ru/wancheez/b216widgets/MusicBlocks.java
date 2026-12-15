@@ -235,6 +235,20 @@ final class MusicBlocks extends MediaController.Callback implements MediaSession
         }
     }
 
+    static void openPlayer(Context context) {
+        try {
+            String pkg = instance.active == null ? instance.player.preferred() : instance.active.getPackageName();
+            android.content.Intent intent = pkg == null ? null : context.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (intent != null) {
+                context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+        } catch (RuntimeException unavailable) {
+            StockPlayback.log("cannot open current player");
+        }
+        Toast.makeText(context, "Плеер недоступен", Toast.LENGTH_SHORT).show();
+    }
+
     private void click(View view, Kind kind) {
         if (kind == Kind.source) {
             List<String> apps = player.available();

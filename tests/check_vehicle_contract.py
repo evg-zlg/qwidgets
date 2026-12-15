@@ -36,6 +36,13 @@ require(listener, "onCallBack", "(Lcom/openos/virtualcar/entity/VirtualCarValue;
 assert "INTERFACE" in cls(listener)
 
 vehicle = "Lcom/wt/vehiclecenter/"
+sound = vehicle + "vehiclesetting/sound/views/SoundSystemSettingFragment;"
+require(sound, "launchSoundEffect", "(Ljava/lang/String;)V")
+sound_ui = cls(sound)
+for value in ("com.autopai.smart.sound.effect.main_activity", "bundle_key_tab", "tab_effect",
+              "task_display_area", "area_left", "start_by_app"):
+    assert f'"{value}"' in sound_ui, f"Missing sound effects argument: {value}"
+
 energy = vehicle + "vehiclesetting/energy/"
 ev = cls(energy + "views/JourneyEvSubView;")
 formatter = energy + "JourneyDataFormatUtil;"
